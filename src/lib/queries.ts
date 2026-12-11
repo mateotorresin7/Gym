@@ -80,6 +80,7 @@ export async function getMember(id: string) {
       referredByMember: { select: { id: true, firstName: true, lastName: true } },
       referredByUser: { select: { name: true } },
       referrals: { select: { id: true, firstName: true, lastName: true } },
+      leaves: { orderBy: { startedAt: "desc" }, take: 5 },
       payments: { orderBy: { paidAt: "desc" }, take: 20 },
       attendances: {
         include: { discipline: true },

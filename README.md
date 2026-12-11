@@ -98,6 +98,8 @@ Abrí http://localhost:3000.
 | `/admin/asistencias` | Asistencias del día (kiosco + manuales) y carga manual. | Todo el staff |
 | `/admin/clases` | Alta y edición de disciplinas + generador de grilla (repetir una clase X días de la semana durante N semanas). | Dueño y recepción |
 | `/admin/pagos` | Caja: totales por medio de pago, **deudas** (alumnos con saldo pendiente) y detalle filtrable por fechas. Exporta a Excel. | Dueño y recepción |
+| `/admin/informes` | **Informes**: ventas e ingresos (hoy, semana, mes a la fecha, mes anterior, 30 días, año o período propio, comparado con el período anterior, el mismo del año pasado u otro), alumnos (altas por mes, activos mes a mes, bajas, no renovaron, cómo llegaron, quiénes recomendaron, motivos de baja) y finanzas (ingresos, gastos y neto por mes, por categoría y comparación mensual). | Dueño y recepción |
+| `/admin/promociones` | Catálogo de **promociones**: porcentaje, importe fijo o «lleva X, paga Y»; vigencia; planes; a quién aplica (todos, recomendados, quienes trajeron a alguien, familias, alumnos puntuales); sólo primera cuota o una vez por alumno. Muestra cuántas veces se usó cada una y cuánto se descontó. | Dueño y recepción |
 | `/admin/correos` | Avisos automáticos (vencimiento e inactividad) con momento configurable, correos de evento, **plantillas editables** con vista previa y prueba, promociones a todos o a un grupo, y registro de cada envío. | Dueño y recepción |
 | `/admin/gastos` | Gastos por mes con categorías, comprobante adjunto, estado pagado/pendiente, **gastos recurrentes** que se generan solos cada mes, vencimientos próximos y **resultado neto** (ingresos − gastos). | Dueño y recepción |
 | `/admin/planes` | Planes: pase libre, una modalidad o varias; disciplinas incluidas; duración mensual / semestral / anual / personalizada; familiares (varias personas); período de venta y condiciones. | Dueño y recepción |
@@ -137,6 +139,21 @@ Abrí http://localhost:3000.
   no se puede aplicar (p. ej. el plan se dio de baja), el pago se registra igual
   como pago suelto con una nota. Sin `MP_ACCESS_TOKEN` y fuera de producción, la
   página de pago ofrece "simular pago aprobado" para probar el circuito.
+- **Promociones.** Al renovar o dar de alta, el formulario muestra las que
+  aplican a ese alumno y plan (y por qué no aplican las demás). El servidor las
+  vuelve a evaluar al guardar, así que no se puede forzar una que no
+  corresponde. La promoción reemplaza al descuento manual (no se suman) y queda
+  registrada en la cuota. «Trajo a alguien» da un uso por cada referido que ya
+  tiene una cuota, y la base impide usar dos veces el mismo referido. «Lleva X,
+  paga Y» es para planes familiares: un grupo de X o más paga Y/X del precio.
+- **Bajas.** «Dar de baja» pide motivo y fecha; al reactivar se cierra. Así los
+  informes cuentan bajas por mes y por motivo, y los activos de cada mes
+  excluyen a quien estaba de baja.
+- **Informes.** Los días se cortan en hora argentina (UTC−3), no en la del
+  servidor. «No renovaron» = una cuota venció y no empezó otra en los 30 días
+  siguientes (`RENEWAL_GRACE_DAYS`); las que vencieron hace menos figuran «en
+  plazo». Los gastos cuentan por su fecha, pagados o pendientes, igual que en
+  Gastos.
 - **Estado del socio.** No se guarda en la base: se calcula siempre a partir de la
   última membresía (`src/lib/membership.ts`). `ACTIVE`, `EXPIRING` (vence dentro de
   7 días, configurable en `EXPIRING_SOON_DAYS`), `INACTIVE` (vencida) y `SUSPENDED`

@@ -7,7 +7,9 @@ import { idle } from "@/lib/actions/types";
 import { GUARDIAN_RELATIONSHIPS, REFERRAL_OPTIONS } from "@/lib/referral";
 import { ageFrom, isMinor, toDateInput } from "@/lib/utils";
 import { PhotoPicker } from "./photo-picker";
-import { PlanFields, type PlanOption } from "./plan-fields";
+import type { PromotionRule } from "@/lib/promotions";
+import { PlanFields, type PlanOption, type PlanSelection } from "./plan-fields";
+import { PromotionPicker } from "./promotion-picker";
 import { SubmitButton } from "./submit-button";
 import {
   Alert,
@@ -53,8 +55,14 @@ export function MemberForm({
   disciplines,
   members = [],
   staff = [],
+  promotions = [],
+  today,
 }: {
   member?: MemberFormValues;
+  /** Promociones vigentes, para sugerirlas en la primera cuota. */
+  promotions?: PromotionRule[];
+  /** Hoy (YYYY-MM-DD) según el servidor. */
+  today?: string;
   plans?: PlanOption[];
   disciplines?: { id: string; name: string }[];
   /** Alumnos que pueden figurar como "quién lo recomendó". */
@@ -70,6 +78,8 @@ export function MemberForm({
     member?.birthDate ? toDateInput(member.birthDate) : "",
   );
   const [referral, setReferral] = useState(member?.referralSource ?? "");
+  const [selection, setSelection] = useState<PlanSelection>({ planId: "", groupSize: 1 });
+  const [promotionId, setPromotionId] = useState("");
   const minor = isMinor(birthDate ? `${birthDate}T12:00:00` : null);
 
   return (
@@ -235,7 +245,31 @@ export function MemberForm({
             description="Podés asignar el plan ahora o hacerlo después desde la ficha del alumno."
           />
           <div className="grid gap-4 p-5 sm:grid-cols-2">
-            <PlanFields plans={plans} disciplines={disciplines ?? []} members={members} optional />
+            <PlanFields
+              plans={plans}
+              disciplines={disciplines ?? []}
+              members={members}
+              optional
+              onChange={setSelection}
+            />
+            {today && (
+              <PromotionPicker
+                rules={promotions}
+                // Alta: todavía no hay cuotas ni referidos; cuenta cómo llegó.
+                base={{
+                  today,
+                  memberId: null,
+                  referred: referral === "MEMBER" || referral === "STAFF",
+                  hasPriorQuota: false,
+                  usedPromotionIds: [],
+                  availableReferrals: {},
+                }}
+                plans={plans}
+                selection={selection}
+                value={promotionId}
+                onChange={setPromotionId}
+              />
+            )}
             <Field label="Inicio">
               <Input name="startDate" type="date" defaultValue={toDateInput(new Date())} />
             </Field>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Field, Input, Select } from "./ui";
 
@@ -9,6 +9,7 @@ export type PlanOption = {
   name: string;
   /** Precio ya formateado. */
   price: string;
+  priceValue: number;
   durationLabel: string;
   kind: "FREE_PASS" | "SINGLE_DISCIPLINE" | "MULTI_DISCIPLINE";
   /** Disciplinas del plan; vacío = todas. */
@@ -19,6 +20,7 @@ export type PlanOption = {
 };
 
 type Option = { id: string; name: string };
+export type PlanSelection = { planId: string; groupSize: number };
 type Person = { id: string; label: string };
 
 /**
@@ -32,6 +34,7 @@ export function PlanFields({
   members = [],
   excludeMemberId,
   optional = false,
+  onChange,
 }: {
   plans: PlanOption[];
   disciplines: Option[];
@@ -39,9 +42,18 @@ export function PlanFields({
   /** El propio alumno, que no puede figurar como integrante de su grupo. */
   excludeMemberId?: string;
   optional?: boolean;
+  /** Avisa el plan elegido y el tamaño del grupo (para sugerir promociones). */
+  onChange?: (selection: PlanSelection) => void;
 }) {
   const [planId, setPlanId] = useState(optional ? "" : (plans[0]?.id ?? ""));
+  const [groupExtra, setGroupExtra] = useState(0);
   const plan = plans.find((p) => p.id === planId);
+
+  useEffect(() => {
+    onChange?.({ planId, groupSize: 1 + groupExtra });
+    // onChange suele ser una función nueva en cada render: no la seguimos.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planId, groupExtra]);
 
   const allowed = plan?.disciplineIds.length
     ? disciplines.filter((d) => plan.disciplineIds.includes(d.id))
@@ -54,7 +66,10 @@ export function PlanFields({
           name="planId"
           required={!optional}
           value={planId}
-          onChange={(e) => setPlanId(e.target.value)}
+          onChange={(e) => {
+            setPlanId(e.target.value);
+            setGroupExtra(0);
+          }}
         >
           {optional && <option value="">Sin plan por ahora</option>}
           {plans.map((p) => (
@@ -100,6 +115,7 @@ export function PlanFields({
           key={`group-${plan.id}`}
           max={plan.maxMembers - 1}
           options={members.filter((m) => m.id !== excludeMemberId)}
+          onCountChange={setGroupExtra}
         />
       )}
     </>
@@ -150,9 +166,18 @@ function MultiDisciplinePicker({ options, count }: { options: Option[]; count: n
   );
 }
 
-function GroupPicker({ max, options }: { max: number; options: Person[] }) {
+function GroupPicker({
+  max,
+  options,
+  onCountChange,
+}: {
+  max: number;
+  options: Person[];
+  onCountChange: (count: number) => void;
+}) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
+  useEffect(() => onCountChange(selected.length), [selected.length, onCountChange]);
   const q = query.trim().toLowerCase();
   const matches = q
     ? options.filter((o) => o.label.toLowerCase().includes(q) && !selected.includes(o.id)).slice(0, 8)

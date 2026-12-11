@@ -150,6 +150,7 @@ export async function createMemberAction(
         registerPayment: bool(form, "registerPayment"),
         paidAmount: paidNow(form),
         userId: user.id,
+        promotionId: optStr(form, "promotionId"),
       });
       if (res.payment) paymentId = res.payment.id;
     } catch (e) {
@@ -202,16 +203,47 @@ export async function updateMemberAction(
   return done("Datos actualizados.");
 }
 
-export async function toggleSuspendAction(form: FormData) {
-  await requireUser(MANAGER_ROLES);
+/** Baja (suspensión) con motivo: queda registrada para los informes. */
+export async function suspendMemberAction(form: FormData) {
+  const user = await requireUser(MANAGER_ROLES);
+  const gym = await getGym();
   const id = str(form, "id");
-  const member = await prisma.member.findUnique({ where: { id } });
-  if (!member) return;
+  const reason = str(form, "reason") === "Otro" ? str(form, "reasonOther") || "Otro" : str(form, "reason");
+  if (!reason) return;
+  const member = await prisma.member.findFirst({ where: { id, gymId: gym.id } });
+  if (!member || member.suspended) return;
 
-  await prisma.member.update({
-    where: { id },
-    data: { suspended: !member.suspended },
-  });
+  await prisma.$transaction([
+    prisma.member.update({ where: { id }, data: { suspended: true } }),
+    prisma.memberLeave.create({
+      data: {
+        gymId: gym.id,
+        memberId: id,
+        startedAt: date(form, "startedAt") ?? new Date(),
+        reason: reason.slice(0, 120),
+        notes: optStr(form, "notes"),
+        createdById: user.id,
+      },
+    }),
+  ]);
+  revalidatePath(`/admin/socios/${id}`);
+  revalidatePath("/admin/socios");
+}
+
+export async function reactivateMemberAction(form: FormData) {
+  await requireUser(MANAGER_ROLES);
+  const gym = await getGym();
+  const id = str(form, "id");
+  const member = await prisma.member.findFirst({ where: { id, gymId: gym.id } });
+  if (!member || !member.suspended) return;
+
+  await prisma.$transaction([
+    prisma.member.update({ where: { id }, data: { suspended: false } }),
+    prisma.memberLeave.updateMany({
+      where: { memberId: id, endedAt: null },
+      data: { endedAt: new Date() },
+    }),
+  ]);
   revalidatePath(`/admin/socios/${id}`);
   revalidatePath("/admin/socios");
 }
@@ -269,6 +301,7 @@ export async function renewMembershipAction(
       note: optStr(form, "notes"),
       discountAmount: num(form, "discountAmount"),
       discountReason: optStr(form, "discountReason"),
+      promotionId: optStr(form, "promotionId"),
     });
     paymentId = res.payment?.id ?? null;
     due = Number(res.membership.price) - Number(res.payment?.amount ?? 0);

@@ -73,6 +73,7 @@ export function toPlanOption(p: PlanForOption) {
     id: p.id,
     name: p.name,
     price: formatMoney(p.price),
+    priceValue: Number(p.price),
     durationLabel: durationLabel(p),
     kind: p.kind,
     disciplineIds: p.disciplines.map((d) => d.id),

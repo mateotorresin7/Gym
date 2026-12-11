@@ -52,6 +52,8 @@ model Gym {
   emailTemplates    EmailTemplate[]
   emailLogs         EmailLog[]
   paymentLinks      PaymentLink[]
+  promotions        Promotion[]
+  memberLeaves      MemberLeave[]
 }
 
 // ---------------------------------------------------------------- Personas
@@ -148,6 +150,11 @@ model Member {
   referredByUser   User?         @relation("MemberReferredByUser", fields: [referredByUserId], references: [id], onDelete: SetNull)
   emailLogs        EmailLog[]
   paymentLinks     PaymentLink[]
+  leaves           MemberLeave[]
+  // Promociones dirigidas a alumnos puntuales.
+  promotions       Promotion[]   @relation("PromotionMembers")
+  // Cuotas con promoción por referido que usaron a este alumno como referido.
+  referralRewards  Membership[]  @relation("PromotionReferral")
 
   @@unique([gymId, dni])
   @@index([gymId, lastName])
@@ -240,6 +247,7 @@ model Plan {
   // (individual / varias). Vacío = todas las disciplinas activas.
   disciplines  Discipline[]  @relation("PlanDisciplines")
   paymentLinks PaymentLink[]
+  promotions   Promotion[]   @relation("PromotionPlans")
 
   @@unique([gymId, name])
 }
@@ -251,40 +259,48 @@ enum MembershipStatus {
 }
 
 model Membership {
-  id             String           @id @default(cuid())
-  gymId          String
-  memberId       String
-  planId         String
+  id                  String           @id @default(cuid())
+  gymId               String
+  memberId            String
+  planId              String
   // Disciplina contratada: obligatoria si el plan es SINGLE_DISCIPLINE, null
   // en Pase Libre. Se guarda en la membresía (no sólo en el plan) porque un
   // plan individual puede ofrecerse para distintas disciplinas.
-  disciplineId   String?
-  startDate      DateTime         @default(now())
-  endDate        DateTime
-  price          Decimal          @db.Decimal(12, 2)
+  disciplineId        String?
+  startDate           DateTime         @default(now())
+  endDate             DateTime
+  price               Decimal          @db.Decimal(12, 2)
   // Descuento o excepción autorizada sobre el precio de lista del plan.
-  discountAmount Decimal?         @db.Decimal(12, 2)
-  discountReason String?
-  status         MembershipStatus @default(ACTIVE)
-  notes          String?
+  discountAmount      Decimal?         @db.Decimal(12, 2)
+  discountReason      String?
+  status              MembershipStatus @default(ACTIVE)
+  notes               String?
   // Plan familiar: todas las cuotas del grupo comparten groupId. La del
   // titular lleva el precio; las demás, 0.
-  groupId        String?
+  groupId             String?
   // Si lleva saldo: precio menos pagos asociados = deuda. Las cuotas cargadas
   // antes de que existiera el control de deuda (o importadas) no lo llevan,
   // porque no se sabe si se cobraron.
-  trackBalance   Boolean          @default(true)
-  createdAt      DateTime         @default(now())
+  trackBalance        Boolean          @default(true)
+  // Promoción aplicada (el descuento queda en discountAmount). En una
+  // promoción por referido, el alumno referido que la justificó: cada
+  // referido se usa una sola vez por promoción.
+  promotionId         String?
+  promotionReferralId String?
+  createdAt           DateTime         @default(now())
 
-  gym          Gym           @relation(fields: [gymId], references: [id], onDelete: Cascade)
-  member       Member        @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  plan         Plan          @relation(fields: [planId], references: [id])
-  discipline   Discipline?   @relation(fields: [disciplineId], references: [id], onDelete: SetNull)
+  gym               Gym           @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member            Member        @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  plan              Plan          @relation(fields: [planId], references: [id])
+  discipline        Discipline?   @relation(fields: [disciplineId], references: [id], onDelete: SetNull)
   // Disciplinas elegidas en un plan de varias modalidades.
-  disciplines  Discipline[]  @relation("MembershipDisciplines")
-  payments     Payment[]
-  paymentLinks PaymentLink[]
+  disciplines       Discipline[]  @relation("MembershipDisciplines")
+  payments          Payment[]
+  paymentLinks      PaymentLink[]
+  promotion         Promotion?    @relation(fields: [promotionId], references: [id], onDelete: SetNull)
+  promotionReferral Member?       @relation("PromotionReferral", fields: [promotionReferralId], references: [id], onDelete: SetNull)
 
+  @@unique([promotionId, promotionReferralId])
   @@index([gymId, endDate])
   @@index([groupId])
   @@index([memberId, endDate])
@@ -698,4 +714,72 @@ model PaymentLink {
   membership Membership? @relation(fields: [membershipId], references: [id], onDelete: SetNull)
 
   @@index([memberId, status])
+}
+
+/// Baja de un alumno (suspensión) con fecha y motivo. Al reactivarlo se
+/// completa endedAt: así queda el historial para los informes.
+model MemberLeave {
+  id          String    @id @default(cuid())
+  gymId       String
+  memberId    String
+  startedAt   DateTime  @default(now())
+  reason      String
+  notes       String?
+  endedAt     DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+
+  gym    Gym    @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([gymId, startedAt])
+  @@index([memberId, startedAt])
+}
+
+enum PromotionKind {
+  PERCENT // porcentaje del precio
+  FIXED // importe fijo
+  BUY_X_PAY_Y // grupo de X personas paga Y (3x2 familiar)
+}
+
+enum PromotionAudience {
+  ALL // cualquier alumno
+  REFERRED // llegó recomendado por un alumno o alguien del equipo
+  REFERRER // recomendó a alguien que se inscribió (un uso por cada referido)
+  FAMILY // plan familiar / grupo
+  SELECTED // alumnos puntuales
+}
+
+/// Promoción reutilizable. Se sugiere al cobrar cuando aplica y cada cuota
+/// guarda cuál usó.
+model Promotion {
+  id             String            @id @default(cuid())
+  gymId          String
+  name           String
+  description    String?
+  kind           PromotionKind     @default(PERCENT)
+  // Porcentaje (PERCENT) o importe (FIXED).
+  value          Decimal?          @db.Decimal(12, 2)
+  // BUY_X_PAY_Y: el grupo de buyQty personas paga payQty.
+  buyQty         Int?
+  payQty         Int?
+  audience       PromotionAudience @default(ALL)
+  validFrom      DateTime?
+  validUntil     DateTime?
+  // Sólo la primera cuota del alumno (promos de inscripción).
+  firstQuotaOnly Boolean           @default(false)
+  // Una sola vez por alumno.
+  oncePerMember  Boolean           @default(false)
+  active         Boolean           @default(true)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  gym         Gym          @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  // Planes a los que aplica; vacío = todos.
+  plans       Plan[]       @relation("PromotionPlans")
+  // Alumnos puntuales (audience SELECTED).
+  members     Member[]     @relation("PromotionMembers")
+  memberships Membership[]
+
+  @@unique([gymId, name])
 }

@@ -1,11 +1,13 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 
 import { registerPaymentAction, renewMembershipAction } from "@/lib/actions/members";
 import { idle } from "@/lib/actions/types";
 import { toDateInput } from "@/lib/utils";
-import { PlanFields, type PlanOption } from "./plan-fields";
+import type { PromotionRule } from "@/lib/promotions";
+import { PlanFields, type PlanOption, type PlanSelection } from "./plan-fields";
+import { PromotionPicker, type PromotionBaseContext } from "./promotion-picker";
 import { SubmitButton } from "./submit-button";
 import { Alert, Checkbox, Field, Input, Select, Textarea } from "./ui";
 
@@ -22,13 +24,19 @@ export function RenewForm({
   plans,
   disciplines,
   members,
+  promotions = [],
+  promotionBase,
 }: {
   memberId: string;
   plans: PlanOption[];
   disciplines: { id: string; name: string }[];
   members: { id: string; label: string }[];
+  promotions?: PromotionRule[];
+  promotionBase?: PromotionBaseContext;
 }) {
   const [state, action] = useActionState(renewMembershipAction, idle);
+  const [selection, setSelection] = useState<PlanSelection>({ planId: plans[0]?.id ?? "", groupSize: 1 });
+  const [promotionId, setPromotionId] = useState("");
 
   return (
     <form action={action} className="space-y-4 p-5">
@@ -40,7 +48,18 @@ export function RenewForm({
           disciplines={disciplines}
           members={members}
           excludeMemberId={memberId}
+          onChange={setSelection}
         />
+        {promotionBase && (
+          <PromotionPicker
+            rules={promotions}
+            base={promotionBase}
+            plans={plans}
+            selection={selection}
+            value={promotionId}
+            onChange={setPromotionId}
+          />
+        )}
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
@@ -71,14 +90,20 @@ export function RenewForm({
         <Input name="notes" placeholder="Observaciones de la renovación." />
       </Field>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Descuento autorizado" hint="Importe que se resta del precio de lista.">
-          <Input name="discountAmount" inputMode="decimal" placeholder="0" />
-        </Field>
-        <Field label="Motivo del descuento">
-          <Input name="discountReason" placeholder="Promo, familiar, beca…" />
-        </Field>
-      </div>
+      {promotionId ? (
+        <p className="text-xs text-ink-400">
+          Con una promoción elegida no se carga descuento manual.
+        </p>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Descuento manual" hint="Excepción autorizada: se resta del precio de lista.">
+            <Input name="discountAmount" inputMode="decimal" placeholder="0" />
+          </Field>
+          <Field label="Motivo del descuento">
+            <Input name="discountReason" placeholder="Beca, acuerdo especial…" />
+          </Field>
+        </div>
+      )}
 
       <Checkbox
         name="registerPayment"

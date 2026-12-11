@@ -1,10 +1,12 @@
 import "server-only";
 
-import type { PaymentMethod } from "@prisma/client";
+import { Prisma, type PaymentMethod } from "@prisma/client";
 
 import { getGym } from "./gym";
 import { membershipEnd, planIsAvailable } from "./plans";
 import { prisma } from "./prisma";
+import { memberPromotionContext, promotionInclude, toRule } from "./promotion-service";
+import { checkPromotion } from "./promotions";
 import { addDays, formatDate } from "./utils";
 
 /**
@@ -31,6 +33,8 @@ export async function assignMembership(input: {
   note?: string | null;
   discountAmount?: number | null;
   discountReason?: string | null;
+  /** Promoción del catálogo: se valida acá y define el descuento. */
+  promotionId?: string | null;
   /** Para usos sin sesión (webhook de pago); si falta, el del request. */
   gymId?: string;
 }) {
@@ -40,7 +44,8 @@ export async function assignMembership(input: {
     include: { disciplines: { select: { id: true } } },
   });
   if (!plan) throw new Error("El plan seleccionado no existe.");
-  if (!planIsAvailable(plan)) throw new Error("Ese plan no está disponible para la venta en esta fecha.");
+  if (!planIsAvailable(plan))
+    throw new Error("Ese plan no está disponible para la venta en esta fecha.");
 
   // Disciplinas válidas: las del plan o, si no tiene, todas las activas.
   const allowedIds = plan.disciplines.length
@@ -72,23 +77,57 @@ export async function assignMembership(input: {
   if (groupIds.length > plan.maxMembers - 1)
     throw new Error(`Este plan cubre hasta ${plan.maxMembers} personas.`);
   if (groupIds.length) {
-    const found = await prisma.member.count({ where: { id: { in: groupIds }, gymId: gym.id } });
+    const found = await prisma.member.count({
+      where: { id: { in: groupIds }, gymId: gym.id },
+    });
     if (found !== groupIds.length) throw new Error("Algún integrante del grupo no existe.");
   }
 
   const current = await prisma.membership.findFirst({
-    where: { memberId: input.memberId, status: "ACTIVE", endDate: { gt: new Date() } },
+    where: {
+      memberId: input.memberId,
+      status: "ACTIVE",
+      endDate: { gt: new Date() },
+    },
     orderBy: { endDate: "desc" },
   });
 
   const start =
-    current && current.endDate > input.startDate
-      ? addDays(current.endDate, 1)
-      : input.startDate;
+    current && current.endDate > input.startDate ? addDays(current.endDate, 1) : input.startDate;
   const end = membershipEnd(plan, start);
   const listPrice = input.amount > 0 ? input.amount : Number(plan.price);
-  const discountAmount =
+  let discountAmount =
     input.discountAmount && input.discountAmount > 0 ? input.discountAmount : null;
+  let discountReason = discountAmount ? (input.discountReason ?? null) : null;
+  let promotionId: string | null = null;
+  let promotionReferralId: string | null = null;
+
+  if (input.promotionId) {
+    if (discountAmount) throw new Error("Elegí una promoción o un descuento manual, no los dos.");
+    const row = await prisma.promotion.findFirst({
+      where: { id: input.promotionId, gymId: gym.id },
+      include: promotionInclude,
+    });
+    if (!row) throw new Error("La promoción elegida no existe.");
+    const rule = toRule(row);
+    const base = await memberPromotionContext(gym.id, input.memberId, [rule]);
+    const check = checkPromotion(
+      rule,
+      {
+        ...base,
+        planId: plan.id,
+        planMaxMembers: plan.maxMembers,
+        groupSize: 1 + groupIds.length,
+      },
+      listPrice,
+    );
+    if (!check.ok) throw new Error(`No se puede aplicar «${rule.name}»: ${check.reason}`);
+    discountAmount = check.discount;
+    discountReason = `Promoción ${check.label}`;
+    promotionId = rule.id;
+    promotionReferralId = check.referralId;
+  }
+
   const price = Math.max(listPrice - (discountAmount ?? 0), 0);
   const groupId = groupIds.length ? `grp_${input.memberId}_${start.getTime()}` : null;
 
@@ -96,7 +135,11 @@ export async function assignMembership(input: {
   // del grupo quedaría con dos cuotas superpuestas: se avisa en vez de pisarla.
   if (groupIds.length) {
     const overlapping = await prisma.membership.findFirst({
-      where: { memberId: { in: groupIds }, status: "ACTIVE", endDate: { gt: start } },
+      where: {
+        memberId: { in: groupIds },
+        status: "ACTIVE",
+        endDate: { gt: start },
+      },
       include: { member: { select: { firstName: true, lastName: true } } },
     });
     if (overlapping)
@@ -105,69 +148,84 @@ export async function assignMembership(input: {
       );
   }
 
-  return prisma.$transaction(async (tx) => {
-    const everyone = [input.memberId, ...groupIds];
-    await tx.membership.updateMany({
-      where: { memberId: { in: everyone }, status: "ACTIVE" },
-      data: { status: "EXPIRED" },
-    });
+  const createQuotas = () =>
+    prisma.$transaction(async (tx) => {
+      const everyone = [input.memberId, ...groupIds];
+      await tx.membership.updateMany({
+        where: { memberId: { in: everyone }, status: "ACTIVE" },
+        data: { status: "EXPIRED" },
+      });
 
-    const membership = await tx.membership.create({
-      data: {
-        gymId: gym.id,
-        memberId: input.memberId,
-        planId: plan.id,
-        disciplineId,
-        disciplines: { connect: disciplineIds.map((id) => ({ id })) },
-        startDate: start,
-        endDate: end,
-        price,
-        discountAmount,
-        discountReason: discountAmount ? input.discountReason ?? null : null,
-        status: "ACTIVE",
-        notes: input.note ?? null,
-        groupId,
-      },
-    });
-
-    for (const memberId of groupIds) {
-      await tx.membership.create({
+      const membership = await tx.membership.create({
         data: {
           gymId: gym.id,
-          memberId,
+          memberId: input.memberId,
           planId: plan.id,
           disciplineId,
           disciplines: { connect: disciplineIds.map((id) => ({ id })) },
           startDate: start,
           endDate: end,
-          price: 0,
+          price,
+          discountAmount,
+          discountReason,
+          promotionId,
+          promotionReferralId,
           status: "ACTIVE",
-          notes: "Incluido en el plan familiar del titular",
+          notes: input.note ?? null,
           groupId,
         },
       });
-    }
 
-    const paid = input.registerPayment
-      ? Math.min(input.paidAmount != null && input.paidAmount >= 0 ? input.paidAmount : price, price)
-      : 0;
-    let payment = null;
-    if (paid > 0) {
-      payment = await tx.payment.create({
-        data: {
-          gymId: gym.id,
-          memberId: input.memberId,
-          membershipId: membership.id,
-          amount: paid,
-          method: input.method,
-          concept: groupIds.length
-            ? `Cuota ${plan.name} (grupo de ${everyone.length})`
-            : `Cuota ${plan.name}`,
-          createdById: input.userId,
-        },
-      });
-    }
+      for (const memberId of groupIds) {
+        await tx.membership.create({
+          data: {
+            gymId: gym.id,
+            memberId,
+            planId: plan.id,
+            disciplineId,
+            disciplines: { connect: disciplineIds.map((id) => ({ id })) },
+            startDate: start,
+            endDate: end,
+            price: 0,
+            status: "ACTIVE",
+            notes: "Incluido en el plan familiar del titular",
+            groupId,
+          },
+        });
+      }
 
-    return { membership, payment, plan, groupSize: everyone.length };
-  });
+      const paid = input.registerPayment
+        ? Math.min(
+            input.paidAmount != null && input.paidAmount >= 0 ? input.paidAmount : price,
+            price,
+          )
+        : 0;
+      let payment = null;
+      if (paid > 0) {
+        payment = await tx.payment.create({
+          data: {
+            gymId: gym.id,
+            memberId: input.memberId,
+            membershipId: membership.id,
+            amount: paid,
+            method: input.method,
+            concept: groupIds.length
+              ? `Cuota ${plan.name} (grupo de ${everyone.length})`
+              : `Cuota ${plan.name}`,
+            createdById: input.userId,
+          },
+        });
+      }
+
+      return { membership, payment, plan, groupSize: everyone.length };
+    });
+
+  try {
+    return await createQuotas();
+  } catch (e) {
+    // Dos cobros a la vez con el mismo referido: la base rechaza el segundo.
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002" && promotionId)
+      throw new Error("Ese referido ya se usó para esta promoción.");
+    throw e;
+  }
 }

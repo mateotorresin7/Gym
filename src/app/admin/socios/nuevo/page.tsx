@@ -2,18 +2,23 @@ import Link from "next/link";
 
 import { MemberForm } from "@/components/member-form";
 import { requireUser, STAFF_ROLES } from "@/lib/auth";
+import { getGym } from "@/lib/gym";
 import { toPlanOption } from "@/lib/plans";
+import { offerablePromotions } from "@/lib/promotion-service";
+import { toDateInput } from "@/lib/utils";
 import { listDisciplines, listPlans, memberOptions, staffOptions } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
 export default async function NuevoSocioPage() {
   await requireUser(STAFF_ROLES);
-  const [plans, disciplines, members, staff] = await Promise.all([
+  const gym = await getGym();
+  const [plans, disciplines, members, staff, promotions] = await Promise.all([
     listPlans(true),
     listDisciplines(true),
     memberOptions(),
     staffOptions(),
+    offerablePromotions(gym.id),
   ]);
 
   return (
@@ -32,6 +37,8 @@ export default async function NuevoSocioPage() {
         disciplines={disciplines.map((d) => ({ id: d.id, name: d.name }))}
         members={members}
         staff={staff}
+        promotions={promotions}
+        today={toDateInput(new Date())}
       />
     </div>
   );

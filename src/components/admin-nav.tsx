@@ -19,6 +19,8 @@ const ITEMS: Item[] = [
   { href: "/admin/disciplinas", label: "Disciplinas", icon: "◆", roles: ["OWNER", "ADMIN"] },
   { href: "/admin/pagos", label: "Pagos", icon: "$", roles: ["OWNER", "ADMIN"] },
   { href: "/admin/gastos", label: "Gastos", icon: "↧", roles: ["OWNER", "ADMIN"] },
+  { href: "/admin/informes", label: "Informes", icon: "▤", roles: ["OWNER", "ADMIN"] },
+  { href: "/admin/promociones", label: "Promociones", icon: "%", roles: ["OWNER", "ADMIN"] },
   { href: "/admin/correos", label: "Correos", icon: "✉", roles: ["OWNER", "ADMIN"] },
   { href: "/admin/planes", label: "Planes", icon: "★", roles: ["OWNER", "ADMIN"] },
   { href: "/admin/equipo", label: "Equipo", icon: "◍", roles: ["OWNER"] },

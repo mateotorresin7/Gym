@@ -7,6 +7,7 @@ import { PaymentForm, RenewForm } from "@/components/membership-forms";
 import {
   Badge,
   Button,
+  buttonClass,
   Card,
   CardHeader,
   DesktopTable,
@@ -25,12 +26,15 @@ import { toggleMarketingAction } from "@/lib/actions/emails";
 import {
   deleteMemberAction,
   deletePaymentAction,
-  toggleSuspendAction,
+  reactivateMemberAction,
+  suspendMemberAction,
 } from "@/lib/actions/members";
 import { memberDebt, membershipDueMap } from "@/lib/debt";
 import { emailMode, recipientOf } from "@/lib/email";
 import { getGym } from "@/lib/gym";
+import { LEAVE_REASONS } from "@/lib/leave";
 import { mpMode } from "@/lib/mercadopago";
+import { memberPromotionContext, offerablePromotions } from "@/lib/promotion-service";
 import { STATUS_CLASS, STATUS_LABEL } from "@/lib/membership";
 import { linkUrl, renewalSpec } from "@/lib/payment-links";
 import { prisma } from "@/lib/prisma";
@@ -54,6 +58,7 @@ import {
   formatTime,
   initials,
   isMinor,
+  toDateInput,
   whatsappUrl,
 } from "@/lib/utils";
 
@@ -130,7 +135,7 @@ export default async function MemberDetailPage({
   const gym = await getGym();
   const payMode = mpMode();
   const isManager = user.role === "OWNER" || user.role === "ADMIN";
-  const [debt, dueMap, links, emailLogs, renewal] = await Promise.all([
+  const [debt, dueMap, links, emailLogs, renewal, [promotions, promotionBase]] = await Promise.all([
     memberDebt(gym.id, member.id),
     membershipDueMap(gym.id, member.id),
     payMode === "off"
@@ -147,7 +152,11 @@ export default async function MemberDetailPage({
       select: { id: true, kind: true, subject: true, status: true, createdAt: true, to: true },
     }),
     payMode === "off" ? null : renewalSpec(gym.id, member.id),
+    offerablePromotions(gym.id).then(
+      async (rules) => [rules, await memberPromotionContext(gym.id, member.id, rules)] as const,
+    ),
   ]);
+  const openLeave = member.suspended ? member.leaves.find((l) => !l.endedAt) : undefined;
   const debtOptions = debt.items.map((i) => ({
     membershipId: i.membershipId,
     label: `${i.label} (${formatDate(i.startDate)})`,
@@ -222,6 +231,12 @@ export default async function MemberDetailPage({
               <p className="text-sm text-ink-400">
                 DNI {member.dni} · alumno desde {formatDate(member.joinedAt)}
               </p>
+              {openLeave && (
+                <p className="mt-0.5 text-xs text-rose-300">
+                  De baja desde el {formatDate(openLeave.startedAt)} · {openLeave.reason}
+                  {openLeave.notes ? ` — ${openLeave.notes}` : ""}
+                </p>
+              )}
               <Badge className={cn("mt-1.5 sm:hidden", STATUS_CLASS[member.status])}>
                 {STATUS_LABEL[member.status]}
               </Badge>
@@ -238,17 +253,72 @@ export default async function MemberDetailPage({
                 Marcar asistencia
               </Button>
             </form>
-            {(user.role === "OWNER" || user.role === "ADMIN") && (
-              <form action={toggleSuspendAction} className="flex-1 sm:flex-none">
+            {isManager && member.suspended && (
+              <form action={reactivateMemberAction} className="flex-1 sm:flex-none">
                 <input type="hidden" name="id" value={member.id} />
-                <Button
-                  variant={member.suspended ? "secondary" : "danger"}
-                  size="sm"
-                  className="w-full sm:w-auto"
-                >
-                  {member.suspended ? "Reactivar" : "Suspender"}
+                <Button variant="secondary" size="sm" className="w-full sm:w-auto">
+                  Reactivar
                 </Button>
               </form>
+            )}
+            {isManager && !member.suspended && (
+              <details className="relative flex-1 sm:flex-none">
+                <summary
+                  className={cn(
+                    buttonClass({ variant: "danger", size: "sm" }),
+                    "w-full cursor-pointer list-none sm:w-auto",
+                  )}
+                >
+                  Dar de baja
+                </summary>
+                <form
+                  action={suspendMemberAction}
+                  className="absolute right-0 z-20 mt-2 w-72 space-y-3 rounded-xl bg-ink-900 p-4 shadow-xl ring-1 ring-ink-700"
+                >
+                  <input type="hidden" name="id" value={member.id} />
+                  <p className="text-xs text-ink-400">
+                    Deja de figurar como activo y no recibe avisos. Se puede reactivar.
+                  </p>
+                  <label className="block text-xs text-ink-300">
+                    Motivo
+                    <select
+                      name="reason"
+                      required
+                      defaultValue=""
+                      className="mt-1 w-full rounded-lg bg-ink-950 px-2 py-1.5 text-sm text-white ring-1 ring-ink-700"
+                    >
+                      <option value="" disabled>
+                        Elegí un motivo
+                      </option>
+                      {LEAVE_REASONS.map((r) => (
+                        <option key={r}>{r}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <input
+                    name="reasonOther"
+                    placeholder="Si es «Otro», cuál"
+                    className="w-full rounded-lg bg-ink-950 px-2 py-1.5 text-sm text-white ring-1 ring-ink-700"
+                  />
+                  <label className="block text-xs text-ink-300">
+                    Fecha de la baja
+                    <input
+                      type="date"
+                      name="startedAt"
+                      defaultValue={toDateInput(new Date())}
+                      className="mt-1 w-full rounded-lg bg-ink-950 px-2 py-1.5 text-sm text-white ring-1 ring-ink-700"
+                    />
+                  </label>
+                  <input
+                    name="notes"
+                    placeholder="Nota (opcional)"
+                    className="w-full rounded-lg bg-ink-950 px-2 py-1.5 text-sm text-white ring-1 ring-ink-700"
+                  />
+                  <Button variant="danger" size="sm" className="w-full">
+                    Confirmar baja
+                  </Button>
+                </form>
+              </details>
             )}
           </div>
         </div>
@@ -334,6 +404,8 @@ export default async function MemberDetailPage({
                 plans={plans.map(toPlanOption)}
                 disciplines={disciplines.map((d) => ({ id: d.id, name: d.name }))}
                 members={members}
+                promotions={promotions}
+                promotionBase={promotionBase}
               />
             )}
           </Card>
@@ -445,7 +517,9 @@ export default async function MemberDetailPage({
                         <MobileMeta>
                           {formatDate(m.startDate)} → {formatDate(m.endDate)} ·{" "}
                           {formatMoney(m.price)}
-                          {m.discountAmount ? ` (desc. ${formatMoney(m.discountAmount)})` : ""}
+                          {m.discountAmount
+                            ? ` (${m.discountReason ?? "descuento"}: −${formatMoney(m.discountAmount)})`
+                            : ""}
                           {(dueMap.get(m.id)?.due ?? 0) > 0 && (
                             <span className="ml-1 font-semibold text-rose-400">
                               · debe {formatMoney(dueMap.get(m.id)!.due)}
@@ -482,6 +556,14 @@ export default async function MemberDetailPage({
                           <Td className="text-ink-400">{formatDate(m.endDate)}</Td>
                           <Td>
                             {formatMoney(m.price)}
+                            {m.discountAmount && (
+                              <span
+                                className="block text-xs text-ink-500"
+                                title={m.discountReason ?? undefined}
+                              >
+                                {m.discountReason ?? "Descuento"}: −{formatMoney(m.discountAmount)}
+                              </span>
+                            )}
                             {(dueMap.get(m.id)?.due ?? 0) > 0 && (
                               <span className="ml-1.5 text-xs font-semibold text-rose-400">
                                 debe {formatMoney(dueMap.get(m.id)!.due)}
@@ -751,7 +833,7 @@ export default async function MemberDetailPage({
             <input type="hidden" name="id" value={member.id} />
             <p className="text-sm text-ink-300">
               Se borran también sus cuotas, pagos, asistencias y graduaciones, y esos pagos dejan de
-              contar en la caja. Si dejó de venir, mejor usá <strong>Suspender</strong>.
+              contar en la caja. Si dejó de venir, mejor usá <strong>Dar de baja</strong>.
             </p>
             <label className="flex items-center gap-2 text-sm text-ink-200">
               <input type="checkbox" name="confirm" required className="size-4 accent-rose-600" />
