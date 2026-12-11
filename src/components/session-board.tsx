@@ -8,6 +8,7 @@ import {
   setBookingStatusAction,
 } from "@/lib/actions/bookings";
 import { cancelSessionAction } from "@/lib/actions/classes";
+import { setSessionTrainerAction } from "@/lib/actions/teachers";
 import { idle } from "@/lib/actions/types";
 import { cn, formatTime } from "@/lib/utils";
 import { SubmitButton } from "./submit-button";
@@ -29,6 +30,7 @@ export type BoardSession = {
   color: string;
   room: string | null;
   trainer: string | null;
+  trainerId: string | null;
   startsAt: string;
   endsAt: string;
   capacity: number;
@@ -38,14 +40,18 @@ export type BoardSession = {
 
 export type MemberOption = { id: string; label: string };
 
+export type TrainerOption = { id: string; name: string };
+
 export function SessionBoard({
   sessions,
   members,
   canManage,
+  trainers = [],
 }: {
   sessions: BoardSession[];
   members: MemberOption[];
   canManage: boolean;
+  trainers?: TrainerOption[];
 }) {
   if (sessions.length === 0) {
     return (
@@ -63,7 +69,7 @@ export function SessionBoard({
   return (
     <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
       {sessions.map((s) => (
-        <SessionCard key={s.id} session={s} members={members} canManage={canManage} />
+        <SessionCard key={s.id} session={s} members={members} canManage={canManage} trainers={trainers} />
       ))}
     </div>
   );
@@ -73,10 +79,12 @@ function SessionCard({
   session,
   members,
   canManage,
+  trainers,
 }: {
   session: BoardSession;
   members: MemberOption[];
   canManage: boolean;
+  trainers: TrainerOption[];
 }) {
   const [adding, setAdding] = useState(false);
   const active = session.bookings.filter((b) => b.status !== "CANCELLED");
@@ -90,9 +98,31 @@ function SessionCard({
             {formatTime(session.startsAt)}
             <span className="ml-2 text-sm font-semibold text-ink-300">{session.name}</span>
           </p>
-          <p className="text-xs text-ink-500">
-            {[session.trainer, session.room].filter(Boolean).join(" · ") || "—"}
-          </p>
+          {canManage && trainers.length > 0 ? (
+            // Suplencia: el profesor elegido acá es el que cuenta para su liquidación.
+            <form action={setSessionTrainerAction} className="mt-1 flex items-center gap-1.5">
+              <input type="hidden" name="sessionId" value={session.id} />
+              <select
+                name="trainerId"
+                defaultValue={session.trainerId ?? ""}
+                aria-label="Profesor del turno"
+                onChange={(e) => e.currentTarget.form?.requestSubmit()}
+                className="rounded-md border-0 bg-ink-850 py-0.5 pr-6 pl-2 text-xs text-ink-300 ring-1 ring-ink-800 focus:ring-brand-600"
+              >
+                <option value="">Sin profesor</option>
+                {trainers.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+              {session.room && <span className="text-xs text-ink-500">· {session.room}</span>}
+            </form>
+          ) : (
+            <p className="text-xs text-ink-500">
+              {[session.trainer, session.room].filter(Boolean).join(" · ") || "—"}
+            </p>
+          )}
         </div>
         <div className="text-right">
           {session.cancelled ? (

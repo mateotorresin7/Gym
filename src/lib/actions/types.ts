@@ -26,7 +26,10 @@ export function optStr(form: FormData, key: string): string | null {
 }
 
 export function num(form: FormData, key: string, fallback = 0): number {
-  const value = Number(str(form, key).replace(",", "."));
+  let raw = str(form, key).replace(/[$\s]/g, "");
+  // "15.000" o "15.000,50" (miles con punto, como se escribe en Argentina).
+  if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(raw)) raw = raw.replace(/\./g, "");
+  const value = Number(raw.replace(",", "."));
   return Number.isFinite(value) ? value : fallback;
 }
 

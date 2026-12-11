@@ -55,6 +55,7 @@ model Gym {
   promotions        Promotion[]
   memberLeaves      MemberLeave[]
   charges           Charge[]
+  teacherPayouts    TeacherPayout[]
 }
 
 // ---------------------------------------------------------------- Personas
@@ -64,6 +65,14 @@ enum Role {
   ADMIN // recepción: socios, turnos, asistencias, cobros
   TRAINER // entrenador: sus clases y sus alumnos
   MEMBER // socio: su portal
+}
+
+/// Cómo se le paga a un profesor.
+enum TeacherPayScheme {
+  NONE // sin liquidación (dueño, voluntario, otro arreglo)
+  PER_CLASS // monto fijo por clase dada
+  MONTHLY // sueldo fijo mensual
+  PER_ATTENDANCE // monto por alumno presente en sus clases
 }
 
 model User {
@@ -79,16 +88,29 @@ model User {
   active       Boolean   @default(true)
   lastLoginAt  DateTime?
   createdAt    DateTime  @default(now())
+  // Profesor que no usa el panel: figura en clases y liquidaciones pero no
+  // puede iniciar sesión.
+  canLogin     Boolean   @default(true)
 
-  gym                Gym            @relation(fields: [gymId], references: [id], onDelete: Cascade)
-  memberProfile      Member?        @relation("MemberAccount")
+  // --- Ficha del profesor (rol Entrenador)
+  dni          String?
+  payScheme    TeacherPayScheme @default(NONE)
+  // Monto por clase, por mes o por alumno presente, según payScheme.
+  payRate      Decimal?         @db.Decimal(12, 2)
+  bankAlias    String? // CBU o alias para transferirle
+  teacherNotes String?
+
+  gym                Gym             @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  memberProfile      Member?         @relation("MemberAccount")
   classes            GymClass[]
   sessions           ClassSession[]
-  createdMembers     Member[]       @relation("MemberCreatedBy")
-  createdPayments    Payment[]      @relation("PaymentCreatedBy")
-  grantedGraduations Graduation[]   @relation("GraduationGrantedBy")
-  referredMembers    Member[]       @relation("MemberReferredByUser")
-  createdExpenses    Expense[]      @relation("ExpenseCreatedBy")
+  createdMembers     Member[]        @relation("MemberCreatedBy")
+  createdPayments    Payment[]       @relation("PaymentCreatedBy")
+  grantedGraduations Graduation[]    @relation("GraduationGrantedBy")
+  referredMembers    Member[]        @relation("MemberReferredByUser")
+  createdExpenses    Expense[]       @relation("ExpenseCreatedBy")
+  teachesDisciplines Discipline[]    @relation("TeacherDisciplines")
+  payouts            TeacherPayout[]
 
   @@unique([gymId, email])
   @@index([gymId, role])
@@ -200,6 +222,7 @@ model Discipline {
   graduations      Graduation[]
   plans            Plan[]           @relation("PlanDisciplines")
   multiMemberships Membership[]     @relation("MembershipDisciplines")
+  teachers         User[]           @relation("TeacherDisciplines")
 
   @@unique([gymId, name])
   @@index([gymId, active])
@@ -548,6 +571,7 @@ model Expense {
   recurring RecurringExpense? @relation(fields: [recurringId], references: [id], onDelete: SetNull)
   createdBy User?             @relation("ExpenseCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   receipt   ExpenseReceipt?
+  payout    TeacherPayout?
 
   @@unique([recurringId, period])
   @@index([gymId, date])
@@ -811,4 +835,32 @@ model Charge {
 
   @@index([gymId, cancelled])
   @@index([memberId, date])
+}
+
+/// Liquidación mensual de un profesor. Se calcula con las clases dadas del
+/// mes y, al pagarla, genera un gasto (categoría «Profesores»). Una por
+/// profesor y mes: no se puede pagar dos veces el mismo mes.
+model TeacherPayout {
+  id          String           @id @default(cuid())
+  gymId       String
+  userId      String
+  period      String // "2026-12"
+  scheme      TeacherPayScheme
+  rate        Decimal          @db.Decimal(12, 2)
+  classes     Int
+  attendances Int
+  // Lo calculado y lo que efectivamente se pagó (puede ajustarse).
+  computed    Decimal          @db.Decimal(12, 2)
+  amount      Decimal          @db.Decimal(12, 2)
+  notes       String?
+  expenseId   String?          @unique
+  createdById String?
+  createdAt   DateTime         @default(now())
+
+  gym     Gym      @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expense Expense? @relation(fields: [expenseId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, period])
+  @@index([gymId, period])
 }

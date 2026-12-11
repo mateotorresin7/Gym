@@ -8,7 +8,7 @@ import {
 } from "@/components/session-board";
 import { Card, CardHeader } from "@/components/ui";
 import { requireUser, STAFF_ROLES } from "@/lib/auth";
-import { listClasses, listMembers, sessionsOfDay } from "@/lib/queries";
+import { listClasses, listMembers, listStaff, sessionsOfDay } from "@/lib/queries";
 import { addDays, formatLongDate, toDateInput } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -31,11 +31,15 @@ export default async function TurnosPage({
   const date = params.d ? new Date(`${params.d}T12:00:00`) : new Date();
   const valid = Number.isNaN(date.getTime()) ? new Date() : date;
 
-  const [sessions, members, classes] = await Promise.all([
+  const [sessions, members, classes, staff] = await Promise.all([
     sessionsOfDay(valid),
     listMembers(),
     listClasses(true),
+    listStaff(),
   ]);
+  const trainers = staff
+    .filter((u) => u.active && (u.role === "TRAINER" || u.role === "OWNER"))
+    .map((u) => ({ id: u.id, name: u.name }));
 
   const board: BoardSession[] = sessions.map((s) => ({
     id: s.id,
@@ -43,6 +47,7 @@ export default async function TurnosPage({
     color: s.gymClass.color,
     room: s.gymClass.room,
     trainer: s.trainer?.name ?? null,
+    trainerId: s.trainerId,
     startsAt: s.startsAt.toISOString(),
     endsAt: s.endsAt.toISOString(),
     capacity: s.capacity,
@@ -122,6 +127,7 @@ export default async function TurnosPage({
         sessions={board}
         members={memberOptions}
         canManage={user.role === "OWNER" || user.role === "ADMIN"}
+        trainers={trainers}
       />
 
       {(user.role === "OWNER" || user.role === "ADMIN") && classes.length > 0 && (

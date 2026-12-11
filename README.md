@@ -98,6 +98,7 @@ Abrí http://localhost:3000.
 | `/admin/asistencias` | Asistencias del día (kiosco + manuales) y carga manual. | Todo el staff |
 | `/admin/clases` | Alta y edición de disciplinas + generador de grilla (repetir una clase X días de la semana durante N semanas). | Dueño y recepción |
 | `/admin/pagos` | Caja: totales por medio de pago, **deudas** (alumnos con saldo pendiente) y detalle filtrable por fechas. Exporta a Excel. | Dueño y recepción |
+| `/admin/profesores` | **Profesores**: disciplinas que enseña cada uno, clases dadas y presentes por mes, y **liquidación** (por clase, sueldo mensual o por alumno presente). Pagar la liquidación la carga como gasto (categoría «Profesores»). Cada ficha muestra el horario semanal y los pagos anteriores. Un profesor puede no tener acceso al panel. | Dueño y recepción; cada entrenador ve sólo la suya («Mis clases») |
 | `/admin/informes` | **Informes**: ventas e ingresos (hoy, semana, mes a la fecha, mes anterior, 30 días, año o período propio, comparado con el período anterior, el mismo del año pasado u otro), alumnos (altas por mes, activos mes a mes, bajas, no renovaron, cómo llegaron, quiénes recomendaron, motivos de baja) y finanzas (ingresos, gastos y neto por mes, por categoría y comparación mensual). | Dueño y recepción |
 | `/admin/promociones` | Catálogo de **promociones**: porcentaje, importe fijo o «lleva X, paga Y»; vigencia; planes; a quién aplica (todos, recomendados, quienes trajeron a alguien, familias, alumnos puntuales); sólo primera cuota o una vez por alumno. Muestra cuántas veces se usó cada una y cuánto se descontó. | Dueño y recepción |
 | `/admin/correos` | Avisos automáticos (vencimiento e inactividad) con momento configurable, correos de evento, **plantillas editables** con vista previa y prueba, promociones a todos o a un grupo, y registro de cada envío. | Dueño y recepción |
@@ -147,6 +148,16 @@ Abrí http://localhost:3000.
   no se puede aplicar (p. ej. el plan se dio de baja), el pago se registra igual
   como pago suelto con una nota. Sin `MP_ACCESS_TOKEN` y fuera de producción, la
   página de pago ofrece "simular pago aprobado" para probar el circuito.
+- **Profesores.** Una clase «dada» es un turno ya pasado y no cancelado, con
+  el profesor asignado a ese turno; para una suplencia se cambia el profesor
+  del turno en Turnos y la clase pasa a contar para quien la dio. Presentes =
+  el mayor entre las asistencias del turno y las reservas marcadas «presente».
+  Hay una liquidación por profesor y mes (no se puede pagar dos veces); se
+  puede ajustar el importe y anular el pago, que borra su gasto.
+- **Alumnos por modalidad** (en Disciplinas): alumnos con cuota vigente según
+  la disciplina de su plan (pase libre aparte) y asistencias de los últimos 30
+  días por la disciplina de la clase.
+- **Importes.** Los campos de dinero aceptan «15.000» o «15.000,50».
 - **Promociones.** Al renovar o dar de alta, el formulario muestra las que
   aplican a ese alumno y plan (y por qué no aplican las demás). El servidor las
   vuelve a evaluar al guardar, así que no se puede forzar una que no

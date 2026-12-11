@@ -89,7 +89,7 @@ export const MANAGER_ROLES: Role[] = ["OWNER", "ADMIN"];
 /** Autentica por email + contraseña dentro de un gimnasio. */
 export async function authenticate(email: string, password: string) {
   const user = await prisma.user.findFirst({
-    where: { email: email.trim().toLowerCase(), active: true },
+    where: { email: email.trim().toLowerCase(), active: true, canLogin: true },
   });
   if (!user) return null;
 

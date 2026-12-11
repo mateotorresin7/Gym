@@ -488,3 +488,79 @@ export async function attendanceSeries(days = 14) {
     count,
   }));
 }
+
+/**
+ * Alumnos por modalidad: con cuota vigente hoy (no suspendidos) según la
+ * disciplina de su plan, y asistencias de los últimos 30 días. El pase libre
+ * se cuenta aparte, porque cubre todas; sus asistencias sí cuentan en la
+ * disciplina de la clase a la que vinieron.
+ */
+export async function disciplineReport() {
+  const gym = await getGym();
+  const now = new Date();
+  const since = addDays(now, -30);
+  const [memberships, attendances] = await Promise.all([
+    prisma.membership.findMany({
+      where: {
+        gymId: gym.id,
+        status: "ACTIVE",
+        startDate: { lte: now },
+        endDate: { gt: now },
+        member: { suspended: false },
+      },
+      select: {
+        memberId: true,
+        disciplineId: true,
+        plan: { select: { kind: true } },
+        disciplines: { select: { id: true } },
+      },
+    }),
+    prisma.attendance.findMany({
+      where: { gymId: gym.id, checkedInAt: { gte: since } },
+      select: {
+        memberId: true,
+        disciplineId: true,
+        session: { select: { gymClass: { select: { disciplineId: true } } } },
+      },
+    }),
+  ]);
+
+  const members = new Map<string, Set<string>>();
+  const freePass = new Set<string>();
+  for (const m of memberships) {
+    if (m.plan.kind === "FREE_PASS") {
+      freePass.add(m.memberId);
+      continue;
+    }
+    const ids = m.plan.kind === "MULTI_DISCIPLINE" ? m.disciplines.map((d) => d.id) : [m.disciplineId];
+    for (const id of ids) {
+      if (!id) continue;
+      if (!members.has(id)) members.set(id, new Set());
+      members.get(id)!.add(m.memberId);
+    }
+  }
+
+  const visits = new Map<string, { count: number; members: Set<string> }>();
+  let unassigned = 0;
+  for (const a of attendances) {
+    const id = a.session?.gymClass.disciplineId ?? a.disciplineId;
+    if (!id) {
+      unassigned++;
+      continue;
+    }
+    const v = visits.get(id) ?? { count: 0, members: new Set<string>() };
+    v.count++;
+    v.members.add(a.memberId);
+    visits.set(id, v);
+  }
+
+  return {
+    freePass: freePass.size,
+    unassignedVisits: unassigned,
+    of: (disciplineId: string) => ({
+      members: members.get(disciplineId)?.size ?? 0,
+      visits: visits.get(disciplineId)?.count ?? 0,
+      visitors: visits.get(disciplineId)?.members.size ?? 0,
+    }),
+  };
+}
