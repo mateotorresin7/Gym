@@ -2,6 +2,7 @@ import "server-only";
 
 import { ensureEmailTemplates, recipientOf, sendTemplate, type SendResult } from "./email";
 import type { Gym } from "./gym";
+import { runLeadFollowups } from "./leads";
 import { renewalLinkForReminder, linkUrl } from "./payment-links";
 import { membershipLabel } from "./plans";
 import { prisma } from "./prisma";
@@ -40,6 +41,11 @@ export async function runEmailAutomations(gym: Gym, today = new Date()): Promise
     else summary.noEmail++;
     summary.details.push({ template, member, result: r });
   };
+
+  // Seguimiento de clases de prueba (interesados que vinieron y no se inscribieron).
+  for (const f of await runLeadFollowups(gym, today)) {
+    tally("Seguimiento de la clase de prueba", f.lead, f.result as SendResult | "no-email");
+  }
 
   const due = templates.filter((t) => t.kind === "DUE_REMINDER");
   const inactivity = templates.filter((t) => t.kind === "INACTIVITY");

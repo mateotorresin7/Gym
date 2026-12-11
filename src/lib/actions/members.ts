@@ -132,6 +132,12 @@ export async function createMemberAction(
   const badPhoto = photoError(form);
   if (badPhoto) return fail(badPhoto);
 
+  // Si viene de una clase de prueba, el interesado tiene que seguir abierto.
+  const leadId = optStr(form, "leadId");
+  const lead = leadId
+    ? await prisma.lead.findFirst({ where: { id: leadId, gymId: gym.id, memberId: null } })
+    : null;
+
   const member = await prisma.member.create({
     data: { ...data, gymId: gym.id, createdById: user.id },
   });
@@ -161,6 +167,14 @@ export async function createMemberAction(
       await prisma.member.delete({ where: { id: member.id } });
       return fail(e instanceof Error ? e.message : "No se pudo asignar el plan.");
     }
+  }
+
+  if (lead) {
+    await prisma.lead.update({
+      where: { id: lead.id },
+      data: { status: "CONVERTED", memberId: member.id, convertedAt: new Date() },
+    });
+    revalidatePath("/admin/prueba");
   }
 
   // Bienvenida con el carnet QR (y el comprobante si pagó), después de responder.

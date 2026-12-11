@@ -48,6 +48,11 @@ export default async function TurnosPage({
     room: s.gymClass.room,
     trainer: s.trainer?.name ?? null,
     trainerId: s.trainerId,
+    trials: s.trials.map((t) => ({
+      id: t.id,
+      name: `${t.firstName} ${t.lastName}`,
+      status: t.status === "ATTENDED" || t.status === "CONVERTED" ? "vino" : t.status === "NO_SHOW" ? "no vino" : "agendado",
+    })),
     startsAt: s.startsAt.toISOString(),
     endsAt: s.endsAt.toISOString(),
     capacity: s.capacity,

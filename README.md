@@ -79,6 +79,7 @@ Abrí http://localhost:3000.
 | --- | --- |
 | `/` | Landing: portada, disciplinas, próximos turnos, planes, instalaciones y contacto. Todo el contenido sale de la base. |
 | `/clases` | Grilla de turnos de los próximos 14 días, con filtro por disciplina y cupos en vivo. El socio reserva con su DNI. |
+| `/prueba` | **Pedido de clase de prueba**: datos de contacto, disciplina y (opcional) un turno de los próximos 14 días. Si deja email recibe la confirmación. Limitado a 5 pedidos por hora por IP y con campo trampa para bots. |
 | `/checkin` | **Kiosco de asistencia.** Pantalla con teclado numérico para dejar en la tablet/PC de recepción. El socio ingresa su DNI, queda registrada la asistencia y se le avisa si la cuota está por vencer o vencida. |
 | `/login` | Ingreso del staff. |
 | `/pagar/[token]` | Página del link de pago: muestra el concepto y el importe y lleva a Mercado Pago. Al volver, confirma el pago con la API. |
@@ -96,8 +97,11 @@ Abrí http://localhost:3000.
 | `/admin/socios/[id]` | Ficha completa: estado, saldo, renovación de cuota (con pago parcial), pagos a cuenta, **links de pago** (copiar, WhatsApp, correo), envío del carnet por mail, correos enviados, cobros sueltos, **cargos pendientes** (matrícula, indumentaria…), historial de cuotas y pagos, asistencias, reservas, edición de datos, suspensión. | Todo el staff |
 | `/admin/turnos` | Agenda por día: cada turno con su lista de anotados; recepción puede **anotar socios a mano**, marcar presente/ausente, quitar reservas y cancelar la clase. | Todo el staff |
 | `/admin/asistencias` | Asistencias del día (kiosco + manuales) y carga manual. | Todo el staff |
+| `/admin/prueba` | **Clases de prueba**: interesados (desde la web o cargados en recepción), clase agendada, vino / no vino / no siguió (con motivo), embudo y tasa de conversión de los últimos 90 días. Cada ficha tiene WhatsApp, correo de seguimiento y **«Inscribir como alumno»**, que abre el alta con los datos ya cargados y deja al interesado como inscripto. Los interesados aparecen en la tarjeta de su turno en `/admin/turnos`. | Todo el staff |
 | `/admin/clases` | Alta y edición de disciplinas + generador de grilla (repetir una clase X días de la semana durante N semanas). | Dueño y recepción |
 | `/admin/pagos` | Caja: totales por medio de pago, **deudas** (alumnos con saldo pendiente) y detalle filtrable por fechas. Exporta a Excel. | Dueño y recepción |
+| `/admin/ventas` | **Punto de venta**: carrito por producto y talle, cliente de mostrador o alumno, cobro (entra a la caja) o **a cuenta** (suma a la deuda del alumno). Ventas del mes con costo, ganancia bruta, margen y más vendidos; anular devuelve el stock y borra el cobro. | Dueño y recepción |
+| `/admin/inventario` | **Inventario**: productos con precio, costo y margen, talles o modelos con stock propio (y precio propio opcional), alerta de reposición, ingresos de mercadería (que pueden cargarse también como gasto, categoría «Mercadería»), ajustes por conteo y últimos movimientos. | Dueño y recepción |
 | `/admin/profesores` | **Profesores**: disciplinas que enseña cada uno, clases dadas y presentes por mes, y **liquidación** (por clase, sueldo mensual o por alumno presente). Pagar la liquidación la carga como gasto (categoría «Profesores»). Cada ficha muestra el horario semanal y los pagos anteriores. Un profesor puede no tener acceso al panel. | Dueño y recepción; cada entrenador ve sólo la suya («Mis clases») |
 | `/admin/informes` | **Informes**: ventas e ingresos (hoy, semana, mes a la fecha, mes anterior, 30 días, año o período propio, comparado con el período anterior, el mismo del año pasado u otro), alumnos (altas por mes, activos mes a mes, bajas, no renovaron, cómo llegaron, quiénes recomendaron, motivos de baja) y finanzas (ingresos, gastos y neto por mes, por categoría y comparación mensual). | Dueño y recepción |
 | `/admin/promociones` | Catálogo de **promociones**: porcentaje, importe fijo o «lleva X, paga Y»; vigencia; planes; a quién aplica (todos, recomendados, quienes trajeron a alguien, familias, alumnos puntuales); sólo primera cuota o una vez por alumno. Muestra cuántas veces se usó cada una y cuánto se descontó. | Dueño y recepción |
@@ -186,6 +190,14 @@ Abrí http://localhost:3000.
   Si el socio tenía reserva en una clase que empieza dentro de ±45 minutos, esa
   reserva queda marcada como *presente*. Dos marcas dentro de la misma hora no
   duplican el registro.
+- **Clases de prueba.** El correo de confirmación sale al agendar (si el interesado
+  tiene email); el de seguimiento lo manda el envío diario a quienes vinieron hace N
+  días (2 por defecto, configurable en Correos) y todavía no se inscribieron, una sola
+  vez por interesado. Al inscribir desde la ficha, el alumno queda vinculado.
+- **Ventas.** El stock se descuenta con una condición (stock ≥ cantidad) dentro de una
+  transacción: dos ventas simultáneas nunca lo dejan negativo. Cada venta genera un
+  pago con concepto «Venta: …» (sin alumno si es de mostrador) o un cargo pendiente si
+  queda a cuenta; en Informes aparece como «Ventas de productos».
 - **Roles.** `OWNER` ve todo (incluida la caja y el equipo), `ADMIN` gestiona el día
   a día, `TRAINER` accede a socios, turnos y asistencias. Las rutas se protegen en
   `src/app/admin/layout.tsx` y cada server action revalida el rol.

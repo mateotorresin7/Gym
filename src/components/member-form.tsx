@@ -57,8 +57,11 @@ export function MemberForm({
   staff = [],
   promotions = [],
   today,
+  leadId,
 }: {
   member?: MemberFormValues;
+  /** Interesado (clase de prueba) del que salen los datos: queda vinculado. */
+  leadId?: string;
   /** Promociones vigentes, para sugerirlas en la primera cuota. */
   promotions?: PromotionRule[];
   /** Hoy (YYYY-MM-DD) según el servidor. */
@@ -85,6 +88,7 @@ export function MemberForm({
   return (
     <form action={action} className="space-y-5">
       {member?.id && <input type="hidden" name="id" value={member.id} />}
+      {leadId && <input type="hidden" name="leadId" value={leadId} />}
 
       <Card>
         <CardHeader title="Datos personales" />

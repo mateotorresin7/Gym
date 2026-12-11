@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 const links = [
   { href: "/#disciplinas", label: "Disciplinas" },
   { href: "/clases", label: "Horarios" },
+  { href: "/prueba", label: "Clase de prueba" },
   { href: "/#planes", label: "Planes" },
   { href: "/#instalaciones", label: "La academia" },
   { href: "/#contacto", label: "Contacto" },

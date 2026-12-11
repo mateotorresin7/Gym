@@ -154,6 +154,8 @@ export async function salesSummary(gymId: string, period: Period) {
         method: true,
         paidAt: true,
         membership: { select: { plan: { select: { name: true } } } },
+        sale: { select: { id: true } },
+        chargeId: true,
       },
     }),
     prisma.membership.findMany({
@@ -171,7 +173,8 @@ export async function salesSummary(gymId: string, period: Period) {
     const amount = Number(p.amount);
     total += amount;
     byMethod.set(p.method, (byMethod.get(p.method) ?? 0) + amount);
-    const plan = p.membership?.plan.name ?? "Otros cobros";
+    const plan =
+      p.membership?.plan.name ?? (p.sale ? "Ventas de productos" : p.chargeId ? "Cargos y deudas" : "Otros cobros");
     byPlan.set(plan, (byPlan.get(plan) ?? 0) + amount);
     const day = toDateInput(p.paidAt);
     byDay.set(day, (byDay.get(day) ?? 0) + amount);

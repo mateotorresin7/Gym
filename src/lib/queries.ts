@@ -276,6 +276,10 @@ export async function sessionsOfDay(date: Date) {
         include: { member: true },
         orderBy: { createdAt: "asc" },
       },
+      trials: {
+        where: { status: { in: ["SCHEDULED", "ATTENDED", "NO_SHOW", "CONVERTED"] } },
+        select: { id: true, firstName: true, lastName: true, status: true },
+      },
     },
     orderBy: { startsAt: "asc" },
   });

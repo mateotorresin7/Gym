@@ -191,7 +191,7 @@ async function SalesTab({ gymId, params }: { gymId: string; params: Params }) {
           />
         </Card>
         <Card>
-          <CardHeader title="Por plan" description="Cobros de cuotas según el plan; «Otros cobros» = pagos sueltos." />
+          <CardHeader title="Por concepto" description="Cuotas por plan, ventas de productos, cargos y otros pagos sueltos." />
           <BreakdownTable a={sa.byPlan} b={sb?.byPlan} />
         </Card>
       </div>

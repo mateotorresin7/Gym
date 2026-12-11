@@ -79,7 +79,8 @@ export async function notifyPayment(paymentId: string, createdById?: string | nu
       membership: { include: { plan: true, discipline: true, disciplines: true } },
     },
   });
-  if (!payment) return;
+  // Sin alumno (venta de mostrador) no hay a quién avisar.
+  if (!payment?.member || !payment.memberId) return;
   const template = await eventTemplate(payment.gymId, "PAYMENT_RECEIVED");
   if (!template?.enabled) return;
 

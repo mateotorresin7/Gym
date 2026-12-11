@@ -56,6 +56,10 @@ model Gym {
   memberLeaves      MemberLeave[]
   charges           Charge[]
   teacherPayouts    TeacherPayout[]
+  leads             Lead[]
+  products          Product[]
+  sales             Sale[]
+  stockMovements    StockMovement[]
 }
 
 // ---------------------------------------------------------------- Personas
@@ -111,6 +115,7 @@ model User {
   createdExpenses    Expense[]       @relation("ExpenseCreatedBy")
   teachesDisciplines Discipline[]    @relation("TeacherDisciplines")
   payouts            TeacherPayout[]
+  sales              Sale[]          @relation("SaleCreatedBy")
 
   @@unique([gymId, email])
   @@index([gymId, role])
@@ -174,6 +179,8 @@ model Member {
   emailLogs        EmailLog[]
   paymentLinks     PaymentLink[]
   leaves           MemberLeave[]
+  purchases        Sale[]
+  fromLead         Lead?
   charges          Charge[]
   // Promociones dirigidas a alumnos puntuales.
   promotions       Promotion[]   @relation("PromotionMembers")
@@ -223,6 +230,7 @@ model Discipline {
   plans            Plan[]           @relation("PlanDisciplines")
   multiMemberships Membership[]     @relation("MembershipDisciplines")
   teachers         User[]           @relation("TeacherDisciplines")
+  leads            Lead[]
 
   @@unique([gymId, name])
   @@index([gymId, active])
@@ -342,7 +350,8 @@ enum PaymentMethod {
 model Payment {
   id           String        @id @default(cuid())
   gymId        String
-  memberId     String
+  // Opcional: una venta de mostrador a alguien que no es alumno.
+  memberId     String?
   membershipId String?
   // Pago de un cargo suelto (matrícula, indumentaria…) en vez de una cuota.
   chargeId     String?
@@ -357,10 +366,11 @@ model Payment {
   createdAt    DateTime      @default(now())
 
   gym        Gym         @relation(fields: [gymId], references: [id], onDelete: Cascade)
-  member     Member      @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  member     Member?     @relation(fields: [memberId], references: [id], onDelete: Cascade)
   membership Membership? @relation(fields: [membershipId], references: [id], onDelete: SetNull)
   charge     Charge?     @relation(fields: [chargeId], references: [id], onDelete: SetNull)
   createdBy  User?       @relation("PaymentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  sale       Sale?
 
   @@index([gymId, paidAt])
 }
@@ -413,6 +423,7 @@ model ClassSession {
   trainer     User?        @relation(fields: [trainerId], references: [id], onDelete: SetNull)
   bookings    Booking[]
   attendances Attendance[]
+  trials      Lead[]
 
   @@unique([classId, startsAt])
   @@index([gymId, startsAt])
@@ -572,6 +583,7 @@ model Expense {
   createdBy User?             @relation("ExpenseCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   receipt   ExpenseReceipt?
   payout    TeacherPayout?
+  restock   StockMovement[]
 
   @@unique([recurringId, period])
   @@index([gymId, date])
@@ -639,6 +651,8 @@ enum EmailKind {
   DUE_REMINDER // relativo al vencimiento de la cuota (days)
   INACTIVITY // días sin asistir (days)
   PROMOTION // promociones y novedades
+  TRIAL_BOOKED // confirmación de la clase de prueba
+  TRIAL_FOLLOWUP // seguimiento N días después de la clase de prueba (days)
   TEST // prueba desde el panel
 }
 
@@ -685,12 +699,15 @@ model EmailLog {
   error       String?
   providerId  String?
   dedupeKey   String?
+  // Correo a un interesado (clase de prueba), que todavía no es alumno.
+  leadId      String?
   createdById String?
   createdAt   DateTime    @default(now())
 
   gym      Gym            @relation(fields: [gymId], references: [id], onDelete: Cascade)
   member   Member?        @relation(fields: [memberId], references: [id], onDelete: Cascade)
   template EmailTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  lead     Lead?          @relation(fields: [leadId], references: [id], onDelete: Cascade)
 
   @@unique([gymId, dedupeKey])
   @@index([gymId, createdAt])
@@ -832,6 +849,7 @@ model Charge {
   gym      Gym       @relation(fields: [gymId], references: [id], onDelete: Cascade)
   member   Member    @relation(fields: [memberId], references: [id], onDelete: Cascade)
   payments Payment[]
+  sale     Sale?
 
   @@index([gymId, cancelled])
   @@index([memberId, date])
@@ -863,4 +881,171 @@ model TeacherPayout {
 
   @@unique([userId, period])
   @@index([gymId, period])
+}
+
+// ---------------------------------------------------- Clases de prueba
+
+enum LeadStatus {
+  NEW // pidió info o una clase, sin turno todavía
+  SCHEDULED // tiene clase de prueba agendada
+  ATTENDED // vino a la clase de prueba
+  NO_SHOW // no vino
+  CONVERTED // se inscribió: ya es alumno
+  LOST // no siguió (con motivo)
+}
+
+/// Potencial alumno: alguien que pidió una clase de prueba (en recepción o
+/// desde el sitio). Al inscribirse se crea el alumno con sus datos y queda
+/// vinculado acá, sin volver a cargarlos.
+model Lead {
+  id             String          @id @default(cuid())
+  gymId          String
+  firstName      String
+  lastName       String
+  dni            String?
+  email          String?
+  phone          String?
+  birthDate      DateTime?
+  disciplineId   String?
+  referralSource ReferralSource?
+  referralDetail String?
+  // Lo cargó la persona desde el sitio (true) o recepción (false).
+  fromWeb        Boolean         @default(false)
+  status         LeadStatus      @default(NEW)
+  trialSessionId String?
+  trialAt        DateTime?
+  attendedAt     DateTime?
+  notes          String?
+  lostReason     String?
+  memberId       String?         @unique
+  convertedAt    DateTime?
+  createdById    String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  gym          Gym           @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  discipline   Discipline?   @relation(fields: [disciplineId], references: [id], onDelete: SetNull)
+  trialSession ClassSession? @relation(fields: [trialSessionId], references: [id], onDelete: SetNull)
+  member       Member?       @relation(fields: [memberId], references: [id], onDelete: SetNull)
+  emails       EmailLog[]
+
+  @@index([gymId, status])
+  @@index([gymId, createdAt])
+}
+
+// ---------------------------------------------------- Inventario y ventas
+
+/// Producto a la venta (guantes, vendas, remeras, bebidas…). El stock está en
+/// las variantes: un producto sin talles tiene una sola, «Único».
+model Product {
+  id          String   @id @default(cuid())
+  gymId       String
+  name        String
+  category    String?
+  description String?
+  price       Decimal  @db.Decimal(12, 2)
+  cost        Decimal? @db.Decimal(12, 2)
+  // Avisa cuando una variante queda con este stock o menos.
+  minStock    Int      @default(2)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  gym      Gym              @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  variants ProductVariant[]
+
+  @@unique([gymId, name])
+}
+
+/// Talle / color / modelo de un producto, con su stock.
+model ProductVariant {
+  id        String   @id @default(cuid())
+  productId String
+  name      String // "Único", "M", "12 oz / Rojo"
+  sku       String?
+  stock     Int      @default(0)
+  // Si tiene precio propio (p. ej. un talle más caro); si no, el del producto.
+  price     Decimal? @db.Decimal(12, 2)
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0)
+
+  product   Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  movements StockMovement[]
+  saleItems SaleItem[]
+
+  @@unique([productId, name])
+}
+
+enum StockReason {
+  SALE // venta
+  RESTOCK // ingreso de mercadería
+  ADJUST // ajuste por conteo, rotura, regalo
+  RETURN // anulación de una venta
+}
+
+/// Cada cambio de stock, para saber por qué hay lo que hay.
+model StockMovement {
+  id          String      @id @default(cuid())
+  gymId       String
+  variantId   String
+  qty         Int // positivo entra, negativo sale
+  reason      StockReason
+  saleId      String?
+  unitCost    Decimal?    @db.Decimal(12, 2)
+  // Ingreso de mercadería cargado también como gasto.
+  expenseId   String?
+  note        String?
+  createdById String?
+  createdAt   DateTime    @default(now())
+
+  gym     Gym            @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  sale    Sale?          @relation(fields: [saleId], references: [id], onDelete: SetNull)
+  expense Expense?       @relation(fields: [expenseId], references: [id], onDelete: SetNull)
+
+  @@index([gymId, createdAt])
+  @@index([variantId, createdAt])
+}
+
+/// Venta de productos. Si se cobra, genera un pago (suma a la caja y a los
+/// informes); si queda «a cuenta» de un alumno, genera un cargo en su deuda.
+model Sale {
+  id           String         @id @default(cuid())
+  gymId        String
+  memberId     String?
+  customerName String?
+  total        Decimal        @db.Decimal(12, 2)
+  // Costo de la mercadería vendida, para el margen.
+  cost         Decimal        @db.Decimal(12, 2)
+  method       PaymentMethod?
+  paymentId    String?        @unique
+  chargeId     String?        @unique
+  notes        String?
+  createdById  String?
+  createdAt    DateTime       @default(now())
+
+  gym       Gym             @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member    Member?         @relation(fields: [memberId], references: [id], onDelete: SetNull)
+  payment   Payment?        @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  charge    Charge?         @relation(fields: [chargeId], references: [id], onDelete: SetNull)
+  createdBy User?           @relation("SaleCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  items     SaleItem[]
+  movements StockMovement[]
+
+  @@index([gymId, createdAt])
+}
+
+model SaleItem {
+  id          String  @id @default(cuid())
+  saleId      String
+  variantId   String?
+  // Nombre y precios del momento de la venta.
+  productName String
+  variantName String
+  qty         Int
+  unitPrice   Decimal @db.Decimal(12, 2)
+  unitCost    Decimal @db.Decimal(12, 2)
+
+  sale    Sale            @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  variant ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
 }

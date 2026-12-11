@@ -13,7 +13,7 @@ import { prisma } from "./prisma";
  * aunque la app corra en varias instancias (Vercel levanta una por request).
  */
 
-export type Bucket = "checkin" | "booking" | "login";
+export type Bucket = "checkin" | "booking" | "login" | "trial";
 
 const LIMITS: Record<Bucket, { max: number; windowMin: number }> = {
   // Sólo se cuentan los intentos fallidos, y un DNI válido borra el contador:
@@ -29,6 +29,8 @@ const LIMITS: Record<Bucket, { max: number; windowMin: number }> = {
   checkin: { max: 25, windowMin: 10 },
   booking: { max: 20, windowMin: 10 },
   login: { max: 6, windowMin: 15 },
+  // Pedidos de clase de prueba desde el sitio: acá cuenta cada envío.
+  trial: { max: 5, windowMin: 60 },
 };
 
 /** IP del visitante, según los headers que agrega el proxy/CDN. */

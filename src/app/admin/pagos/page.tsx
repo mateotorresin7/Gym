@@ -155,12 +155,13 @@ export default async function PagosPage({
               {payments.map((p) => (
                 <MobileItem key={p.id}>
                   <MobileItemTop>
-                    <Link
-                      href={`/admin/socios/${p.memberId}`}
-                      className="font-semibold text-white"
-                    >
-                      {p.member.lastName}, {p.member.firstName}
-                    </Link>
+                    {p.member ? (
+                      <Link href={`/admin/socios/${p.memberId}`} className="font-semibold text-white">
+                        {p.member.lastName}, {p.member.firstName}
+                      </Link>
+                    ) : (
+                      <span className="font-semibold text-ink-300">Venta de mostrador</span>
+                    )}
                     <span className="shrink-0 font-semibold text-white">
                       {formatMoney(p.amount)}
                     </span>
@@ -193,12 +194,16 @@ export default async function PagosPage({
                     <tr key={p.id}>
                       <Td className="text-ink-400">{formatDate(p.paidAt)}</Td>
                       <Td>
-                        <Link
-                          href={`/admin/socios/${p.memberId}`}
-                          className="font-medium text-white hover:text-brand-400"
-                        >
-                          {p.member.lastName}, {p.member.firstName}
-                        </Link>
+                        {p.member ? (
+                          <Link
+                            href={`/admin/socios/${p.memberId}`}
+                            className="font-medium text-white hover:text-brand-400"
+                          >
+                            {p.member.lastName}, {p.member.firstName}
+                          </Link>
+                        ) : (
+                          <span className="text-ink-300">Venta de mostrador</span>
+                        )}
                       </Td>
                       <Td className="text-ink-300">
                         {p.concept ?? p.membership?.plan.name ?? "Pago"}

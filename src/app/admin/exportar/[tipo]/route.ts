@@ -107,8 +107,8 @@ async function sheetFor(tipo: string, url: URL, gymId: string) {
       ];
       const rows = payments.map((p) => ({
         paidAt: day(p.paidAt),
-        member: `${p.member.lastName}, ${p.member.firstName}`,
-        dni: p.member.dni,
+        member: p.member ? `${p.member.lastName}, ${p.member.firstName}` : "Venta de mostrador",
+        dni: p.member?.dni ?? "",
         concept: p.concept ?? "",
         plan: p.membership?.plan.name ?? "",
         method: PAYMENT_METHOD_LABEL[p.method],

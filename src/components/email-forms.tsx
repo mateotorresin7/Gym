@@ -60,6 +60,8 @@ const AUTOMATION_HINT: Record<string, EmailVar[]> = {
   PAYMENT_RECEIVED: ["nombre", "monto", "fecha_pago", "medio_pago", "vencimiento", "deuda"],
   QR_CARD: ["nombre", "qr"],
   PAYMENT_LINK: ["nombre", "plan", "monto", "link_pago", "vencimiento"],
+  TRIAL_BOOKED: ["nombre", "clase_prueba", "direccion", "whatsapp"],
+  TRIAL_FOLLOWUP: ["nombre", "academia", "whatsapp"],
 };
 
 export function TemplateForm({
@@ -143,6 +145,10 @@ export function TemplateForm({
         ) : kind === "INACTIVITY" ? (
           <Field label="Días sin asistir" hint="Sólo a alumnos con la cuota vigente.">
             <Input name="days" type="number" min={1} max={90} defaultValue={days} />
+          </Field>
+        ) : kind === "TRIAL_FOLLOWUP" ? (
+          <Field label="Días después de la clase" hint="Sólo si vino y todavía no se inscribió.">
+            <Input name="days" type="number" min={1} max={30} defaultValue={template?.days ?? 2} />
           </Field>
         ) : (
           <div />

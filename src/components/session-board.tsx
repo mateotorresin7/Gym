@@ -31,6 +31,8 @@ export type BoardSession = {
   room: string | null;
   trainer: string | null;
   trainerId: string | null;
+  /** Interesados con clase de prueba en este turno. */
+  trials?: { id: string; name: string; status: string }[];
   startsAt: string;
   endsAt: string;
   capacity: number;
@@ -140,7 +142,16 @@ function SessionCard({
       </div>
 
       <ul className="flex-1 divide-y divide-ink-850">
-        {active.length === 0 && (
+        {session.trials?.map((t) => (
+          <li key={t.id} className="flex items-center justify-between gap-2 bg-violet-500/5 px-5 py-2.5">
+            <a href={`/admin/prueba/${t.id}`} className="min-w-0">
+              <p className="truncate text-sm font-medium text-white">{t.name}</p>
+              <p className="text-[11px] text-violet-300">Clase de prueba</p>
+            </a>
+            <span className="text-[11px] font-semibold text-ink-500">{t.status}</span>
+          </li>
+        ))}
+        {active.length === 0 && !session.trials?.length && (
           <li className="px-5 py-6 text-center text-sm text-ink-600">
             Nadie anotado todavía.
           </li>

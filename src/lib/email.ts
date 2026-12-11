@@ -175,6 +175,33 @@ Podés renovarla online ({{monto}}):
 {{/link_pago}}`,
   },
   {
+    kind: "TRIAL_BOOKED",
+    name: "Clase de prueba agendada",
+    subject: "Tu clase de prueba en {{academia}}",
+    body: `Hola {{nombre}}:
+
+¡Te esperamos para tu clase de prueba! {{clase_prueba}}.
+
+Traé ropa cómoda y una botella de agua. Llegá unos minutos antes para conocer el lugar.
+{{#direccion}}
+Estamos en {{direccion}}.
+{{/direccion}}
+{{#whatsapp}}
+Si no podés venir, avisanos por WhatsApp al {{whatsapp}}.
+{{/whatsapp}}`,
+  },
+  {
+    kind: "TRIAL_FOLLOWUP",
+    name: "Seguimiento de la clase de prueba",
+    days: 2,
+    subject: "¿Qué te pareció la clase, {{nombre}}?",
+    body: `Hola {{nombre}}:
+
+Gracias por venir a probar {{academia}}. ¿Qué te pareció la clase?
+
+Si querés seguir entrenando, pasá por recepción o respondé este correo y te contamos los planes. ¡Te esperamos!`,
+  },
+  {
     kind: "INACTIVITY",
     name: "7 días sin venir",
     days: 7,
@@ -188,7 +215,14 @@ Tu cuota está vigente hasta el {{vencimiento}}: aprovechala. ¡Te esperamos en 
 ];
 
 /** Tipos que tienen una sola plantilla y siempre tienen que existir. */
-export const EVENT_KINDS: EmailKind[] = ["WELCOME", "PAYMENT_RECEIVED", "QR_CARD", "PAYMENT_LINK"];
+export const EVENT_KINDS: EmailKind[] = [
+  "WELCOME",
+  "PAYMENT_RECEIVED",
+  "QR_CARD",
+  "PAYMENT_LINK",
+  "TRIAL_BOOKED",
+  "TRIAL_FOLLOWUP",
+];
 
 /**
  * Crea las plantillas base la primera vez. Después sólo repone las de evento
@@ -247,6 +281,7 @@ export type SendInput = {
   html: string;
   text: string;
   memberId?: string | null;
+  leadId?: string | null;
   templateId?: string | null;
   dedupeKey?: string | null;
   createdById?: string | null;
@@ -290,6 +325,7 @@ export async function sendEmail(input: SendInput, retry = true): Promise<SendRes
       data: {
         gymId: input.gym.id,
         memberId: input.memberId ?? null,
+        leadId: input.leadId ?? null,
         templateId: input.templateId ?? null,
         kind: input.kind,
         to: input.to,

@@ -19,6 +19,8 @@ const EVENT_HINT: Record<string, string> = {
   PAYMENT_RECEIVED: "Cada vez que se registra un pago (en recepción o por link).",
   QR_CARD: "Desde la ficha, con «Enviar carnet por mail».",
   PAYMENT_LINK: "Desde la ficha, con «Mandar por mail» en un link de pago.",
+  TRIAL_BOOKED: "Al agendar una clase de prueba a un interesado con email.",
+  TRIAL_FOLLOWUP: "Solo, unos días después de la clase de prueba, si todavía no se inscribió.",
 };
 
 const KIND_LABEL: Record<string, string> = {
@@ -29,6 +31,8 @@ const KIND_LABEL: Record<string, string> = {
   DUE_REMINDER: "Vencimiento",
   INACTIVITY: "Inactividad",
   PROMOTION: "Promoción",
+  TRIAL_BOOKED: "Clase de prueba",
+  TRIAL_FOLLOWUP: "Seguimiento prueba",
   TEST: "Prueba",
 };
 

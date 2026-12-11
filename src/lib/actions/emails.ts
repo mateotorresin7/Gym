@@ -48,6 +48,9 @@ export async function saveEmailTemplateAction(
   } else if (kind === "INACTIVITY") {
     days = Math.round(num(form, "days"));
     if (days < 1 || days > 90) return fail("Elegí entre 1 y 90 días sin asistir.");
+  } else if (kind === "TRIAL_FOLLOWUP") {
+    days = Math.round(num(form, "days"));
+    if (days < 1 || days > 30) return fail("Elegí entre 1 y 30 días después de la clase.");
   }
 
   const data = { name, subject, body, days, enabled: bool(form, "enabled") };

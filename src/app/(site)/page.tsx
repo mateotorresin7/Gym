@@ -94,9 +94,12 @@ export default async function HomePage() {
             <Link href="/clases" className={buttonClass({ size: "lg" })}>
               Ver horarios y reservar
             </Link>
+            <Link href="/prueba" className={buttonClass({ variant: "outline", size: "lg" })}>
+              Clase de prueba
+            </Link>
             <Link
               href="#planes"
-              className={buttonClass({ variant: "outline", size: "lg" })}
+              className={buttonClass({ variant: "ghost", size: "lg" })}
             >
               Conocer los planes
             </Link>
@@ -322,8 +325,8 @@ export default async function HomePage() {
             Vení a conocernos, entrená una clase y decidí después. Te esperamos.
           </p>
           <div className="flex flex-wrap justify-center gap-3">
-            <Link href="/clases" className={buttonClass({ size: "lg" })}>
-              Reservar mi clase
+            <Link href="/prueba" className={buttonClass({ size: "lg" })}>
+              Pedir mi clase de prueba
             </Link>
             {gym.whatsapp && (
               <a
