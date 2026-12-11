@@ -1,0 +1,484 @@
+import "server-only";
+
+import { createHmac } from "node:crypto";
+import type { EmailKind, Prisma } from "@prisma/client";
+
+import { renderHtml, renderText, type EmailVars } from "./email-render";
+import type { Gym } from "./gym";
+import { prisma } from "./prisma";
+import { memberQrPng } from "./qr";
+
+// ------------------------------------------------------------ Configuración
+
+/**
+ * "live": hay proveedor (Resend) y los correos salen.
+ * "simulated": sin proveedor, los correos se registran pero no se envían —
+ * sirve para probar todo el circuito antes de configurar el dominio.
+ */
+export function emailMode(): "live" | "simulated" {
+  return process.env.RESEND_API_KEY && process.env.EMAIL_FROM ? "live" : "simulated";
+}
+
+/** URL pública de la app, para links y la imagen del QR en los correos. */
+export function appUrl(): string {
+  const explicit = process.env.APP_URL?.replace(/\/$/, "");
+  if (explicit) return explicit;
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL)
+    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
+  return "http://localhost:3000";
+}
+
+function secret() {
+  const s = process.env.AUTH_SECRET;
+  if (!s) throw new Error("Falta AUTH_SECRET.");
+  return s;
+}
+
+/** Token del link de baja: el id del alumno firmado (no se puede fabricar). */
+export function unsubscribeToken(memberId: string): string {
+  const sig = createHmac("sha256", secret()).update(`unsub:${memberId}`).digest("base64url");
+  return `${memberId}.${sig.slice(0, 22)}`;
+}
+
+export function memberIdFromUnsubscribeToken(token: string): string | null {
+  const [id] = token.split(".");
+  return id && unsubscribeToken(id) === token ? id : null;
+}
+
+// --------------------------------------------------------- Plantillas base
+
+type DefaultTemplate = {
+  kind: EmailKind;
+  name: string;
+  subject: string;
+  body: string;
+  days?: number;
+  enabled?: boolean;
+};
+
+export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
+  {
+    kind: "WELCOME",
+    name: "Bienvenida e inscripción",
+    subject: "¡Bienvenido/a a {{academia}}, {{nombre}}!",
+    body: `Hola {{nombre}}:
+
+¡Bienvenido/a a {{academia}}! Ya quedaste inscripto/a.
+{{#plan}}
+Tu plan: {{plan}}. Vence el {{vencimiento}}.
+{{/plan}}
+
+Este es tu carnet. Mostralo en el kiosco de la entrada para registrar tu asistencia (también podés ingresar tu DNI):
+
+{{qr}}
+
+¡Nos vemos en el tatami!`,
+  },
+  {
+    kind: "PAYMENT_RECEIVED",
+    name: "Confirmación de pago",
+    subject: "Recibimos tu pago — {{academia}}",
+    body: `Hola {{nombre}}:
+
+Recibimos tu pago de {{monto}} del {{fecha_pago}} ({{medio_pago}}). ¡Gracias!
+{{#vencimiento}}
+Tu cuota queda al día hasta el {{vencimiento}}.
+{{/vencimiento}}
+{{#deuda}}
+Te queda un saldo pendiente de {{deuda}}.
+{{/deuda}}
+
+Este correo es un aviso de pago, no una factura.`,
+  },
+  {
+    kind: "QR_CARD",
+    name: "Envío del carnet QR",
+    subject: "Tu carnet de {{academia}}",
+    body: `Hola {{nombre}}:
+
+Este es tu carnet QR. Mostralo en el kiosco de la entrada para registrar tu asistencia:
+
+{{qr}}
+
+Guardalo en el celular o imprimilo. Es personal y no cambia.`,
+  },
+  {
+    kind: "PAYMENT_LINK",
+    name: "Link de pago",
+    subject: "Tu link de pago — {{academia}}",
+    body: `Hola {{nombre}}:
+
+Te mandamos el link para pagar {{plan}} ({{monto}}) con Mercado Pago:
+
+{{link_pago}}
+
+El link vence el {{vencimiento}}. Ante cualquier duda, escribinos.`,
+  },
+  {
+    kind: "DUE_REMINDER",
+    name: "Aviso 7 días antes",
+    days: -7,
+    subject: "Tu cuota vence el {{vencimiento}}",
+    body: `Hola {{nombre}}:
+
+Te recordamos que tu cuota de {{plan}} vence el {{vencimiento}} (faltan {{dias}} días).
+{{#link_pago}}
+Podés renovarla online ({{monto}}):
+
+{{link_pago}}
+{{/link_pago}}
+
+Si ya la renovaste, ignorá este mensaje.`,
+  },
+  {
+    kind: "DUE_REMINDER",
+    name: "Aviso 3 días antes",
+    days: -3,
+    subject: "Faltan {{dias}} días para el vencimiento de tu cuota",
+    body: `Hola {{nombre}}:
+
+Tu cuota de {{plan}} vence el {{vencimiento}}.
+{{#link_pago}}
+Renovala online en un minuto ({{monto}}):
+
+{{link_pago}}
+{{/link_pago}}
+{{^link_pago}}
+Podés renovarla en recepción.
+{{/link_pago}}`,
+  },
+  {
+    kind: "DUE_REMINDER",
+    name: "Aviso el día del vencimiento",
+    days: 0,
+    subject: "Hoy vence tu cuota",
+    body: `Hola {{nombre}}:
+
+Hoy vence tu cuota de {{plan}}. Para seguir entrenando sin cortes, renovala hoy.
+{{#link_pago}}
+
+{{link_pago}}
+{{/link_pago}}`,
+  },
+  {
+    kind: "DUE_REMINDER",
+    name: "Cuota vencida",
+    days: 3,
+    subject: "Tu cuota está vencida",
+    body: `Hola {{nombre}}:
+
+Tu cuota de {{plan}} venció el {{vencimiento}}. Te esperamos para que vuelvas a entrenar.
+{{#link_pago}}
+Podés renovarla online ({{monto}}):
+
+{{link_pago}}
+{{/link_pago}}`,
+  },
+  {
+    kind: "INACTIVITY",
+    name: "7 días sin venir",
+    days: 7,
+    subject: "¡Te extrañamos, {{nombre}}!",
+    body: `Hola {{nombre}}:
+
+Hace {{dias_sin_venir}} días que no te vemos por {{academia}}. ¿Todo bien?
+
+Tu cuota está vigente hasta el {{vencimiento}}: aprovechala. ¡Te esperamos en la próxima clase!`,
+  },
+];
+
+/** Tipos que tienen una sola plantilla y siempre tienen que existir. */
+export const EVENT_KINDS: EmailKind[] = ["WELCOME", "PAYMENT_RECEIVED", "QR_CARD", "PAYMENT_LINK"];
+
+/**
+ * Crea las plantillas base la primera vez. Después sólo repone las de evento
+ * que falten (las automáticas se pueden borrar a propósito). Idempotente.
+ */
+export async function ensureEmailTemplates(gymId: string) {
+  const existing = await prisma.emailTemplate.findMany({ where: { gymId }, select: { kind: true } });
+  const kinds = new Set(existing.map((t) => t.kind));
+  const missing = DEFAULT_TEMPLATES.filter((t) =>
+    existing.length === 0 ? true : EVENT_KINDS.includes(t.kind) && !kinds.has(t.kind),
+  );
+  if (!missing.length) return;
+  await prisma.emailTemplate.createMany({
+    data: missing.map((t) => ({
+      gymId,
+      kind: t.kind,
+      name: t.name,
+      subject: t.subject,
+      body: t.body,
+      days: t.days ?? null,
+      enabled: t.enabled ?? true,
+    })),
+  });
+}
+
+export async function eventTemplate(gymId: string, kind: EmailKind) {
+  await ensureEmailTemplates(gymId);
+  return prisma.emailTemplate.findFirst({ where: { gymId, kind }, orderBy: { createdAt: "asc" } });
+}
+
+// ------------------------------------------------------------------- Datos
+
+/** Datos de la academia comunes a todos los correos. */
+export function gymVars(gym: Gym): EmailVars {
+  return {
+    academia: gym.name,
+    whatsapp: gym.whatsapp ?? undefined,
+    direccion: gym.address ?? undefined,
+  };
+}
+
+/** Dirección a la que se escribe: la del alumno o, si no tiene, la del tutor. */
+export function recipientOf(member: { email: string | null; guardianEmail?: string | null }) {
+  return member.email?.trim() || member.guardianEmail?.trim() || null;
+}
+
+// ------------------------------------------------------------------- Envío
+
+type Attachment = { filename: string; content: Buffer };
+
+export type SendInput = {
+  gym: Gym;
+  kind: EmailKind;
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+  memberId?: string | null;
+  templateId?: string | null;
+  dedupeKey?: string | null;
+  createdById?: string | null;
+  attachments?: Attachment[];
+  unsubscribeUrl?: string;
+};
+
+export type SendResult = "sent" | "simulated" | "failed" | "duplicate";
+
+async function postResend(payload: unknown, path = "/emails") {
+  const res = await fetch(`https://api.resend.com${path}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) {
+    const msg = typeof data.message === "string" ? data.message : `HTTP ${res.status}`;
+    throw new Error(msg);
+  }
+  return data;
+}
+
+function fromAddress(gym: Gym) {
+  const from = process.env.EMAIL_FROM!;
+  // EMAIL_FROM puede ser sólo la dirección: se le antepone el nombre de la academia.
+  return from.includes("<") ? from : `${gym.name} <${from}>`;
+}
+
+/**
+ * Registra y envía un correo. Si `dedupeKey` ya se usó, no se manda de nuevo
+ * (el registro se crea antes de enviar, así dos procesos a la vez no duplican).
+ */
+export async function sendEmail(input: SendInput, retry = true): Promise<SendResult> {
+  let log;
+  try {
+    log = await prisma.emailLog.create({
+      data: {
+        gymId: input.gym.id,
+        memberId: input.memberId ?? null,
+        templateId: input.templateId ?? null,
+        kind: input.kind,
+        to: input.to,
+        subject: input.subject,
+        html: input.html,
+        dedupeKey: input.dedupeKey ?? null,
+        createdById: input.createdById ?? null,
+      },
+    });
+  } catch (e) {
+    if ((e as Prisma.PrismaClientKnownRequestError).code !== "P2002") throw e;
+    // Un aviso que sólo se "envió" en modo prueba no cuenta como enviado una
+    // vez que el proveedor está configurado: se libera y sale de verdad.
+    if (retry && emailMode() === "live" && input.dedupeKey) {
+      const freed = await prisma.emailLog.updateMany({
+        where: { gymId: input.gym.id, dedupeKey: input.dedupeKey, status: "SIMULATED" },
+        data: { dedupeKey: null },
+      });
+      if (freed.count) return sendEmail(input, false);
+    }
+    return "duplicate";
+  }
+
+  if (emailMode() === "simulated") {
+    await prisma.emailLog.update({ where: { id: log.id }, data: { status: "SIMULATED" } });
+    return "simulated";
+  }
+
+  try {
+    const data = await postResend({
+      from: fromAddress(input.gym),
+      to: [input.to],
+      subject: input.subject,
+      html: input.html,
+      text: input.text,
+      ...(input.gym.email ? { reply_to: input.gym.email } : {}),
+      ...(input.attachments?.length
+        ? {
+            attachments: input.attachments.map((a) => ({
+              filename: a.filename,
+              content: a.content.toString("base64"),
+            })),
+          }
+        : {}),
+      ...(input.unsubscribeUrl
+        ? { headers: { "List-Unsubscribe": `<${input.unsubscribeUrl}>` } }
+        : {}),
+    });
+    await prisma.emailLog.update({
+      where: { id: log.id },
+      data: { status: "SENT", providerId: typeof data.id === "string" ? data.id : null },
+    });
+    return "sent";
+  } catch (e) {
+    // Se libera la clave para que el próximo intento lo vuelva a probar.
+    await prisma.emailLog.update({
+      where: { id: log.id },
+      data: {
+        status: "FAILED",
+        error: e instanceof Error ? e.message.slice(0, 500) : "Error desconocido",
+        dedupeKey: null,
+      },
+    });
+    return "failed";
+  }
+}
+
+/** Arma y envía un correo a partir de una plantilla y los datos del alumno. */
+export async function sendTemplate(opts: {
+  gym: Gym;
+  template: { id: string; kind: EmailKind; subject: string; body: string };
+  member: { id: string; qrToken: string; email: string | null; guardianEmail?: string | null };
+  vars: EmailVars;
+  dedupeKey?: string | null;
+  createdById?: string | null;
+  to?: string;
+}): Promise<SendResult | "no-email"> {
+  const to = opts.to ?? recipientOf(opts.member);
+  if (!to) return "no-email";
+
+  const usesQr = /\{\{\s*qr\s*\}\}/.test(opts.template.body);
+  const vars: EmailVars = { ...gymVars(opts.gym), ...opts.vars, ...(usesQr ? { qr: "QR" } : {}) };
+  const qrSrc = usesQr ? `${appUrl()}/qr/${opts.member.qrToken}` : null;
+
+  return sendEmail({
+    gym: opts.gym,
+    kind: opts.template.kind,
+    to,
+    subject: renderText(opts.template.subject, vars),
+    html: renderHtml(opts.template.body, vars, { qrSrc, gymName: opts.gym.name }),
+    text: renderText(opts.template.body, vars),
+    memberId: opts.member.id,
+    templateId: opts.template.id,
+    dedupeKey: opts.dedupeKey,
+    createdById: opts.createdById,
+    attachments: usesQr
+      ? [{ filename: "carnet-qr.png", content: await memberQrPng(opts.member.qrToken) }]
+      : undefined,
+  });
+}
+
+/**
+ * Promociones: un correo por alumno, cada uno con su link de baja. En modo
+ * real se mandan de a 100 por llamada (API batch de Resend).
+ */
+export async function sendBulk(opts: {
+  gym: Gym;
+  subject: string;
+  body: string;
+  recipients: { id: string; firstName: string; lastName: string; email: string }[];
+  createdById: string;
+}) {
+  const result = { sent: 0, simulated: 0, failed: 0 };
+  const base = gymVars(opts.gym);
+
+  const prepared = opts.recipients.map((m) => {
+    const vars: EmailVars = {
+      ...base,
+      nombre: m.firstName,
+      apellido: m.lastName,
+      nombre_completo: `${m.firstName} ${m.lastName}`,
+    };
+    const unsubscribeUrl = `${appUrl()}/baja/${unsubscribeToken(m.id)}`;
+    return {
+      member: m,
+      subject: renderText(opts.subject, vars),
+      text: `${renderText(opts.body, vars)}\n\nPara no recibir más promociones: ${unsubscribeUrl}`,
+      html: renderHtml(opts.body, vars, {
+        gymName: opts.gym.name,
+        footerExtra: `¿No querés recibir más promociones? <a href="${unsubscribeUrl}" style="color:#71717a">Darme de baja</a>. Los avisos de tu cuota siguen llegando.`,
+      }),
+      unsubscribeUrl,
+    };
+  });
+
+  for (let i = 0; i < prepared.length; i += 100) {
+    const chunk = prepared.slice(i, i + 100);
+    const logs = await prisma.$transaction(
+      chunk.map((p) =>
+        prisma.emailLog.create({
+          data: {
+            gymId: opts.gym.id,
+            memberId: p.member.id,
+            kind: "PROMOTION",
+            to: p.member.email,
+            subject: p.subject,
+            html: p.html,
+            createdById: opts.createdById,
+            status: emailMode() === "simulated" ? "SIMULATED" : "QUEUED",
+          },
+        }),
+      ),
+    );
+
+    if (emailMode() === "simulated") {
+      result.simulated += chunk.length;
+      continue;
+    }
+
+    try {
+      const data = await postResend(
+        chunk.map((p) => ({
+          from: fromAddress(opts.gym),
+          to: [p.member.email],
+          subject: p.subject,
+          html: p.html,
+          text: p.text,
+          headers: { "List-Unsubscribe": `<${p.unsubscribeUrl}>` },
+          ...(opts.gym.email ? { reply_to: opts.gym.email } : {}),
+        })),
+        "/emails/batch",
+      );
+      const ids = Array.isArray(data.data) ? (data.data as { id?: string }[]) : [];
+      await prisma.$transaction(
+        logs.map((log, idx) =>
+          prisma.emailLog.update({
+            where: { id: log.id },
+            data: { status: "SENT", providerId: ids[idx]?.id ?? null },
+          }),
+        ),
+      );
+      result.sent += chunk.length;
+    } catch (e) {
+      await prisma.emailLog.updateMany({
+        where: { id: { in: logs.map((l) => l.id) } },
+        data: { status: "FAILED", error: e instanceof Error ? e.message.slice(0, 500) : "Error" },
+      });
+      result.failed += chunk.length;
+    }
+  }
+  return result;
+}

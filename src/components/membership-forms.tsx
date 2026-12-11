@@ -1,0 +1,160 @@
+"use client";
+
+import { useActionState } from "react";
+
+import { registerPaymentAction, renewMembershipAction } from "@/lib/actions/members";
+import { idle } from "@/lib/actions/types";
+import { toDateInput } from "@/lib/utils";
+import { PlanFields, type PlanOption } from "./plan-fields";
+import { SubmitButton } from "./submit-button";
+import { Alert, Checkbox, Field, Input, Select, Textarea } from "./ui";
+
+const METHODS = [
+  { value: "CASH", label: "Efectivo" },
+  { value: "TRANSFER", label: "Transferencia" },
+  { value: "CARD", label: "Tarjeta / débito" },
+  { value: "MERCADOPAGO", label: "Mercado Pago" },
+  { value: "OTHER", label: "Otro" },
+];
+
+export function RenewForm({
+  memberId,
+  plans,
+  disciplines,
+  members,
+}: {
+  memberId: string;
+  plans: PlanOption[];
+  disciplines: { id: string; name: string }[];
+  members: { id: string; label: string }[];
+}) {
+  const [state, action] = useActionState(renewMembershipAction, idle);
+
+  return (
+    <form action={action} className="space-y-4 p-5">
+      <input type="hidden" name="memberId" value={memberId} />
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <PlanFields
+          plans={plans}
+          disciplines={disciplines}
+          members={members}
+          excludeMemberId={memberId}
+        />
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Inicio" hint="Si la cuota actual sigue vigente, arranca al vencer.">
+          <Input name="startDate" type="date" defaultValue={toDateInput(new Date())} />
+        </Field>
+        <Field label="Precio de la cuota" hint="Vacío = precio de lista.">
+          <Input name="amount" inputMode="decimal" placeholder="Precio del plan" />
+        </Field>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Cobrado ahora" hint="Vacío = el total. Si paga menos, el resto queda como deuda.">
+          <Input name="paidAmount" inputMode="decimal" placeholder="Total" />
+        </Field>
+        <Field label="Medio de pago">
+          <Select name="method" defaultValue="CASH">
+            {METHODS.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+
+      <Field label="Notas">
+        <Input name="notes" placeholder="Observaciones de la renovación." />
+      </Field>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Descuento autorizado" hint="Importe que se resta del precio de lista.">
+          <Input name="discountAmount" inputMode="decimal" placeholder="0" />
+        </Field>
+        <Field label="Motivo del descuento">
+          <Input name="discountReason" placeholder="Promo, familiar, beca…" />
+        </Field>
+      </div>
+
+      <Checkbox
+        name="registerPayment"
+        label="Registrar el pago (destildado: queda toda como deuda)"
+        defaultChecked
+      />
+
+      {state.error && <Alert tone="error">{state.error}</Alert>}
+      {state.ok && state.message && <Alert tone="success">{state.message}</Alert>}
+
+      <SubmitButton className="w-full" pendingLabel="Registrando…">
+        Registrar cuota
+      </SubmitButton>
+    </form>
+  );
+}
+
+export type DebtOption = { membershipId: string; label: string; due: string };
+
+export function PaymentForm({ memberId, debts = [] }: { memberId: string; debts?: DebtOption[] }) {
+  const [state, action] = useActionState(registerPaymentAction, idle);
+
+  return (
+    <form action={action} className="space-y-4 p-5">
+      <input type="hidden" name="memberId" value={memberId} />
+
+      {debts.length > 0 && (
+        <Field label="Aplicar a" hint="Elegí la cuota que paga, o «Pago suelto» para otro concepto.">
+          <Select name="membershipId" defaultValue={debts[0].membershipId}>
+            {debts.map((d) => (
+              <option key={d.membershipId} value={d.membershipId}>
+                Saldo {d.label} — debe {d.due}
+              </option>
+            ))}
+            <option value="">Pago suelto (no es de una cuota)</option>
+          </Select>
+        </Field>
+      )}
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Importe">
+          <Input name="amount" inputMode="decimal" placeholder="0" required />
+        </Field>
+        <Field label="Fecha">
+          <Input name="paidAt" type="date" defaultValue={toDateInput(new Date())} />
+        </Field>
+      </div>
+
+      <Field label="Concepto">
+        <Input name="concept" placeholder="Clase suelta, indumentaria, matrícula…" />
+      </Field>
+
+      <Field label="Medio de pago">
+        <Select name="method" defaultValue="CASH">
+          {METHODS.map((m) => (
+            <option key={m.value} value={m.value}>
+              {m.label}
+            </option>
+          ))}
+        </Select>
+      </Field>
+
+      {state.error && <Alert tone="error">{state.error}</Alert>}
+      {state.ok && state.message && <Alert tone="success">{state.message}</Alert>}
+
+      <SubmitButton variant="secondary" className="w-full" pendingLabel="Registrando…">
+        Registrar pago
+      </SubmitButton>
+    </form>
+  );
+}
+
+export function NotesBox({ label, value }: { label: string; value: string }) {
+  return (
+    <Field label={label}>
+      <Textarea readOnly rows={3} value={value} className="resize-none" />
+    </Field>
+  );
+}

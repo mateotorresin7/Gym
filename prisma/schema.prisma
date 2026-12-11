@@ -1,0 +1,701 @@
+// GymCore — sistema de gestión para academias de artes marciales (Warriors Chess)
+// Multi-tenant preparado: toda entidad de negocio cuelga de un Gym (gymId).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  // Conexion pooleada para la app.
+  url       = env("DATABASE_URL")
+  // Conexion directa (sin pooler) para las migraciones: prisma migrate necesita
+  // advisory locks que el pooler de Neon no soporta.
+  directUrl = env("DIRECT_URL")
+}
+
+// ---------------------------------------------------------------- Tenant
+
+model Gym {
+  id                  String   @id @default(cuid())
+  name                String
+  slug                String   @unique
+  tagline             String?
+  address             String?
+  phone               String?
+  email               String?
+  instagram           String?
+  whatsapp            String?
+  logoUrl             String?
+  heroUrl             String?
+  timezone            String   @default("America/Argentina/Buenos_Aires")
+  // Si una cuota vencida puede igual registrar asistencia (queda avisado en
+  // el check-in). Configurable por la administración, no por código.
+  allowOverdueCheckIn Boolean  @default(false)
+  createdAt           DateTime @default(now())
+
+  users             User[]
+  members           Member[]
+  plans             Plan[]
+  memberships       Membership[]
+  payments          Payment[]
+  disciplines       Discipline[]
+  disciplineRanks   DisciplineRank[]
+  graduations       Graduation[]
+  classes           GymClass[]
+  sessions          ClassSession[]
+  bookings          Booking[]
+  attendances       Attendance[]
+  expenseCategories ExpenseCategory[]
+  expenses          Expense[]
+  recurringExpenses RecurringExpense[]
+  emailTemplates    EmailTemplate[]
+  emailLogs         EmailLog[]
+  paymentLinks      PaymentLink[]
+}
+
+// ---------------------------------------------------------------- Personas
+
+enum Role {
+  OWNER // dueño: ve todo, incluida la caja
+  ADMIN // recepción: socios, turnos, asistencias, cobros
+  TRAINER // entrenador: sus clases y sus alumnos
+  MEMBER // socio: su portal
+}
+
+model User {
+  id           String    @id @default(cuid())
+  gymId        String
+  email        String
+  passwordHash String
+  name         String
+  role         Role      @default(ADMIN)
+  phone        String?
+  avatarUrl    String?
+  bio          String?
+  active       Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+
+  gym                Gym            @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  memberProfile      Member?        @relation("MemberAccount")
+  classes            GymClass[]
+  sessions           ClassSession[]
+  createdMembers     Member[]       @relation("MemberCreatedBy")
+  createdPayments    Payment[]      @relation("PaymentCreatedBy")
+  grantedGraduations Graduation[]   @relation("GraduationGrantedBy")
+  referredMembers    Member[]       @relation("MemberReferredByUser")
+  createdExpenses    Expense[]      @relation("ExpenseCreatedBy")
+
+  @@unique([gymId, email])
+  @@index([gymId, role])
+}
+
+model Member {
+  id             String    @id @default(cuid())
+  gymId          String
+  dni            String
+  firstName      String
+  lastName       String
+  email          String?
+  phone          String?
+  birthDate      DateTime?
+  address        String?
+  emergencyName  String?
+  emergencyPhone String?
+  medicalNotes   String?
+  photoUrl       String?
+  notes          String?
+  suspended      Boolean   @default(false)
+
+  // Cómo llegó a la academia. Si fue recomendado, quién lo recomendó: un
+  // alumno (referredByMemberId) o alguien del equipo (referredByUserId).
+  referralSource     ReferralSource?
+  referralDetail     String?
+  referredByMemberId String?
+  referredByUserId   String?
+
+  // Tutor o responsable legal (obligatorio para menores de edad).
+  guardianName         String?
+  guardianDni          String?
+  guardianPhone        String?
+  guardianEmail        String?
+  guardianRelationship String?
+
+  // Se dio de baja de promociones y novedades. Los avisos de cuota siguen llegando.
+  marketingOptOut Boolean @default(false)
+
+  // Código único y permanente para el QR del alumno. No codifica ningún dato
+  // personal: es un identificador opaco que sólo tiene sentido contra esta base.
+  qrToken     String   @unique @default(cuid())
+  joinedAt    DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  userId      String?  @unique
+  createdById String?
+
+  gym              Gym           @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  user             User?         @relation("MemberAccount", fields: [userId], references: [id], onDelete: SetNull)
+  createdBy        User?         @relation("MemberCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  memberships      Membership[]
+  payments         Payment[]
+  bookings         Booking[]
+  attendances      Attendance[]
+  graduations      Graduation[]
+  photo            MemberPhoto?
+  referredByMember Member?       @relation("MemberReferrals", fields: [referredByMemberId], references: [id], onDelete: SetNull)
+  referrals        Member[]      @relation("MemberReferrals")
+  referredByUser   User?         @relation("MemberReferredByUser", fields: [referredByUserId], references: [id], onDelete: SetNull)
+  emailLogs        EmailLog[]
+  paymentLinks     PaymentLink[]
+
+  @@unique([gymId, dni])
+  @@index([gymId, lastName])
+}
+
+enum ReferralSource {
+  MEMBER // recomendación de un alumno
+  STAFF // recomendación de un profesor o del equipo
+  ADVERTISING // publicidad o anuncios
+  SOCIAL_MEDIA // redes sociales
+  OTHER // otros medios
+}
+
+/// Foto del alumno, guardada en la base (ya reducida en el navegador a
+/// ~400 px). Va en su propia tabla para que los listados no la carguen.
+model MemberPhoto {
+  memberId  String   @id
+  mime      String
+  data      Bytes
+  updatedAt DateTime @updatedAt
+
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+}
+
+// ---------------------------------------------------------------- Disciplinas
+
+model Discipline {
+  id        String   @id @default(cuid())
+  gymId     String
+  name      String
+  color     String   @default("#e11d48")
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  gym              Gym              @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  classes          GymClass[]
+  memberships      Membership[]
+  attendances      Attendance[]
+  ranks            DisciplineRank[]
+  graduations      Graduation[]
+  plans            Plan[]           @relation("PlanDisciplines")
+  multiMemberships Membership[]     @relation("MembershipDisciplines")
+
+  @@unique([gymId, name])
+  @@index([gymId, active])
+}
+
+// ---------------------------------------------------------------- Membresías
+
+/// Pase libre: todas las disciplinas incluidas, sin elegir al inscribirse.
+/// Plan individual: una sola disciplina, fijada al inscribir al alumno.
+/// Varias modalidades: N disciplinas (disciplineCount) elegidas al inscribir.
+enum PlanKind {
+  FREE_PASS
+  SINGLE_DISCIPLINE
+  MULTI_DISCIPLINE
+}
+
+model Plan {
+  id              String    @id @default(cuid())
+  gymId           String
+  name            String
+  description     String?
+  kind            PlanKind  @default(SINGLE_DISCIPLINE)
+  price           Decimal   @db.Decimal(12, 2)
+  // Duración: si durationMonths está cargado manda (mensual = 1, semestral = 6,
+  // anual = 12) y el vencimiento cae el mismo día del mes; si no, se cuentan
+  // durationDays (planes personalizados).
+  durationDays    Int       @default(30)
+  durationMonths  Int?
+  weeklyQuota     Int? // clases por semana incluidas; null = libre
+  // Cuántas disciplinas elige el alumno en un plan MULTI_DISCIPLINE.
+  disciplineCount Int?
+  // Cuántas personas cubre el plan (familiar > 1). El primero paga por todos.
+  maxMembers      Int       @default(1)
+  // Período en que el plan se ofrece (promocionales, especiales). Fuera de
+  // ese rango no aparece al cobrar, pero las cuotas ya vendidas no cambian.
+  availableFrom   DateTime?
+  availableUntil  DateTime?
+  conditions      String?
+  featured        Boolean   @default(false)
+  active          Boolean   @default(true)
+  sortOrder       Int       @default(0)
+  createdAt       DateTime  @default(now())
+
+  gym          Gym           @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  memberships  Membership[]
+  // Disciplinas que incluye el plan (pase libre) o entre las que se elige
+  // (individual / varias). Vacío = todas las disciplinas activas.
+  disciplines  Discipline[]  @relation("PlanDisciplines")
+  paymentLinks PaymentLink[]
+
+  @@unique([gymId, name])
+}
+
+enum MembershipStatus {
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+model Membership {
+  id             String           @id @default(cuid())
+  gymId          String
+  memberId       String
+  planId         String
+  // Disciplina contratada: obligatoria si el plan es SINGLE_DISCIPLINE, null
+  // en Pase Libre. Se guarda en la membresía (no sólo en el plan) porque un
+  // plan individual puede ofrecerse para distintas disciplinas.
+  disciplineId   String?
+  startDate      DateTime         @default(now())
+  endDate        DateTime
+  price          Decimal          @db.Decimal(12, 2)
+  // Descuento o excepción autorizada sobre el precio de lista del plan.
+  discountAmount Decimal?         @db.Decimal(12, 2)
+  discountReason String?
+  status         MembershipStatus @default(ACTIVE)
+  notes          String?
+  // Plan familiar: todas las cuotas del grupo comparten groupId. La del
+  // titular lleva el precio; las demás, 0.
+  groupId        String?
+  // Si lleva saldo: precio menos pagos asociados = deuda. Las cuotas cargadas
+  // antes de que existiera el control de deuda (o importadas) no lo llevan,
+  // porque no se sabe si se cobraron.
+  trackBalance   Boolean          @default(true)
+  createdAt      DateTime         @default(now())
+
+  gym          Gym           @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member       Member        @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  plan         Plan          @relation(fields: [planId], references: [id])
+  discipline   Discipline?   @relation(fields: [disciplineId], references: [id], onDelete: SetNull)
+  // Disciplinas elegidas en un plan de varias modalidades.
+  disciplines  Discipline[]  @relation("MembershipDisciplines")
+  payments     Payment[]
+  paymentLinks PaymentLink[]
+
+  @@index([gymId, endDate])
+  @@index([groupId])
+  @@index([memberId, endDate])
+}
+
+enum PaymentMethod {
+  CASH
+  TRANSFER
+  CARD
+  MERCADOPAGO
+  OTHER
+}
+
+model Payment {
+  id           String        @id @default(cuid())
+  gymId        String
+  memberId     String
+  membershipId String?
+  amount       Decimal       @db.Decimal(12, 2)
+  method       PaymentMethod @default(CASH)
+  paidAt       DateTime      @default(now())
+  concept      String?
+  // Identificador del pago en el medio externo ("mp:123" para Mercado Pago).
+  // Único: la misma notificación nunca registra dos pagos.
+  externalId   String?       @unique
+  createdById  String?
+  createdAt    DateTime      @default(now())
+
+  gym        Gym         @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member     Member      @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  membership Membership? @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+  createdBy  User?       @relation("PaymentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([gymId, paidAt])
+}
+
+// ---------------------------------------------------------------- Clases y turnos
+
+model GymClass {
+  id           String   @id @default(cuid())
+  gymId        String
+  name         String
+  disciplineId String
+  description  String?
+  durationMin  Int      @default(60)
+  capacity     Int      @default(20)
+  room         String?
+  level        String? // Principiante / Intermedio / Avanzado
+  imageUrl     String?
+  color        String   @default("#e11d48")
+  trainerId    String?
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  gym        Gym            @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  discipline Discipline     @relation(fields: [disciplineId], references: [id])
+  trainer    User?          @relation(fields: [trainerId], references: [id], onDelete: SetNull)
+  sessions   ClassSession[]
+
+  @@unique([gymId, name])
+}
+
+enum SessionStatus {
+  SCHEDULED
+  CANCELLED
+}
+
+model ClassSession {
+  id        String        @id @default(cuid())
+  gymId     String
+  classId   String
+  startsAt  DateTime
+  endsAt    DateTime
+  capacity  Int
+  trainerId String?
+  status    SessionStatus @default(SCHEDULED)
+  notes     String?
+  createdAt DateTime      @default(now())
+
+  gym         Gym          @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  gymClass    GymClass     @relation(fields: [classId], references: [id], onDelete: Cascade)
+  trainer     User?        @relation(fields: [trainerId], references: [id], onDelete: SetNull)
+  bookings    Booking[]
+  attendances Attendance[]
+
+  @@unique([classId, startsAt])
+  @@index([gymId, startsAt])
+}
+
+enum BookingStatus {
+  BOOKED
+  ATTENDED
+  CANCELLED
+  NO_SHOW
+}
+
+enum BookingSource {
+  ONLINE // el socio reservó desde el sitio
+  FRONT_DESK // lo anotó recepción
+}
+
+model Booking {
+  id        String        @id @default(cuid())
+  gymId     String
+  sessionId String
+  memberId  String
+  status    BookingStatus @default(BOOKED)
+  source    BookingSource @default(FRONT_DESK)
+  note      String?
+  createdAt DateTime      @default(now())
+
+  gym     Gym          @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  session ClassSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  member  Member       @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, memberId])
+  @@index([gymId, createdAt])
+}
+
+enum CheckInMethod {
+  QR_KIOSK
+  DNI_KIOSK
+  FRONT_DESK
+}
+
+model Attendance {
+  id           String        @id @default(cuid())
+  gymId        String
+  memberId     String
+  sessionId    String?
+  // Disciplina autorizada al momento del check-in (null = Pase Libre). Se
+  // guarda como foto del momento: si el alumno cambia de plan después, el
+  // historial de asistencias ya cargadas no se toca.
+  disciplineId String?
+  planName     String?
+  checkedInAt  DateTime      @default(now())
+  method       CheckInMethod @default(DNI_KIOSK)
+
+  gym        Gym           @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member     Member        @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  session    ClassSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  discipline Discipline?   @relation(fields: [disciplineId], references: [id], onDelete: SetNull)
+
+  @@index([gymId, checkedInAt])
+  @@index([memberId, checkedInAt])
+  @@index([gymId, disciplineId, checkedInAt])
+}
+
+// ---------------------------------------------------------------- Graduaciones
+
+/// Grado/cinturón/nivel configurable por disciplina (p. ej. "Blanco",
+/// "Azul", "Nivel 2"). El orden define la progresión.
+model DisciplineRank {
+  id           String   @id @default(cuid())
+  gymId        String
+  disciplineId String
+  name         String
+  sortOrder    Int      @default(0)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  gym         Gym          @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  discipline  Discipline   @relation(fields: [disciplineId], references: [id], onDelete: Cascade)
+  graduations Graduation[]
+
+  @@unique([disciplineId, name])
+  @@index([gymId, disciplineId, sortOrder])
+}
+
+/// Historial de graduaciones de un alumno. El grado "actual" en una
+/// disciplina es siempre la última fila por `grantedAt` — no se guarda aparte
+/// para que nunca quede desincronizado con el historial.
+model Graduation {
+  id           String   @id @default(cuid())
+  gymId        String
+  memberId     String
+  disciplineId String
+  rankId       String
+  stripes      Int? // grados dentro del cinturón, cuando corresponda
+  grantedAt    DateTime @default(now())
+  grantedById  String?
+  notes        String?
+  createdAt    DateTime @default(now())
+
+  gym        Gym            @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member     Member         @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  discipline Discipline     @relation(fields: [disciplineId], references: [id], onDelete: Cascade)
+  rank       DisciplineRank @relation(fields: [rankId], references: [id])
+  grantedBy  User?          @relation("GraduationGrantedBy", fields: [grantedById], references: [id], onDelete: SetNull)
+
+  @@index([memberId, disciplineId, grantedAt])
+  @@index([gymId, disciplineId])
+}
+
+// ---------------------------------------------------------------- Gastos
+
+model ExpenseCategory {
+  id        String   @id @default(cuid())
+  gymId     String
+  name      String
+  sortOrder Int      @default(0)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  gym       Gym                @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  expenses  Expense[]
+  recurring RecurringExpense[]
+
+  @@unique([gymId, name])
+}
+
+enum ExpenseStatus {
+  PAID
+  PENDING
+}
+
+model Expense {
+  id          String         @id @default(cuid())
+  gymId       String
+  categoryId  String
+  description String
+  amount      Decimal        @db.Decimal(12, 2)
+  // Fecha del gasto (a qué mes corresponde en los informes).
+  date        DateTime
+  dueDate     DateTime?
+  method      PaymentMethod?
+  status      ExpenseStatus  @default(PENDING)
+  paidAt      DateTime?
+  notes       String?
+  // Si lo generó un gasto recurrente: de cuál y para qué mes ("2026-12").
+  // El par es único, así nunca se genera dos veces el alquiler del mismo mes.
+  recurringId String?
+  period      String?
+  createdById String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  gym       Gym               @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  category  ExpenseCategory   @relation(fields: [categoryId], references: [id])
+  recurring RecurringExpense? @relation(fields: [recurringId], references: [id], onDelete: SetNull)
+  createdBy User?             @relation("ExpenseCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  receipt   ExpenseReceipt?
+
+  @@unique([recurringId, period])
+  @@index([gymId, date])
+  @@index([gymId, status, dueDate])
+}
+
+/// Comprobante adjunto (foto o PDF), en su propia tabla para que los
+/// listados no lo carguen.
+model ExpenseReceipt {
+  expenseId String   @id
+  filename  String
+  mime      String
+  data      Bytes
+  createdAt DateTime @default(now())
+
+  expense Expense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+}
+
+/// Gasto fijo que se genera solo cada mes (alquiler, expensas, internet…),
+/// como pendiente, para confirmar el importe y marcarlo pagado.
+model RecurringExpense {
+  id          String         @id @default(cuid())
+  gymId       String
+  categoryId  String
+  description String
+  amount      Decimal        @db.Decimal(12, 2)
+  dayOfMonth  Int            @default(10) // día de vencimiento
+  method      PaymentMethod?
+  active      Boolean        @default(true)
+  // Primer mes que se genera ("2026-12") y último ya generado. Se guarda el
+  // último para que borrar un gasto generado no lo vuelva a crear.
+  startPeriod String
+  lastPeriod  String?
+  createdAt   DateTime       @default(now())
+
+  gym      Gym             @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  category ExpenseCategory @relation(fields: [categoryId], references: [id])
+  expenses Expense[]
+
+  @@index([gymId, active])
+}
+
+// ---------------------------------------------------------------- Infraestructura
+
+/// Registro de intentos para limitar abuso en los endpoints publicos
+/// (kiosco de DNI, reserva online y login). Se guarda en base y no en memoria
+/// para que el limite valga aunque la app corra en varias instancias.
+model RateLimitHit {
+  id        String   @id @default(cuid())
+  bucket    String
+  key       String
+  createdAt DateTime @default(now())
+
+  @@index([bucket, key, createdAt])
+  @@index([createdAt])
+}
+
+// ------------------------------------------------------------------ Correos
+
+enum EmailKind {
+  WELCOME // alta: bienvenida, plan y QR
+  PAYMENT_RECEIVED // confirmación de pago
+  QR_CARD // reenvío del carnet QR
+  PAYMENT_LINK // link de pago enviado desde la ficha
+  DUE_REMINDER // relativo al vencimiento de la cuota (days)
+  INACTIVITY // días sin asistir (days)
+  PROMOTION // promociones y novedades
+  TEST // prueba desde el panel
+}
+
+/// Plantillas editables. Las de evento son una por tipo; las automáticas
+/// (DUE_REMINDER, INACTIVITY) pueden ser varias, cada una con su momento.
+model EmailTemplate {
+  id        String    @id @default(cuid())
+  gymId     String
+  kind      EmailKind
+  name      String
+  subject   String
+  body      String    @db.Text
+  // DUE_REMINDER: días respecto al vencimiento (-7 = 7 días antes, 0 = el
+  // día, 3 = 3 días después). INACTIVITY: días sin asistir.
+  days      Int?
+  enabled   Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  gym  Gym        @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  logs EmailLog[]
+
+  @@index([gymId, kind])
+}
+
+enum EmailStatus {
+  QUEUED
+  SENT
+  SIMULATED // sin proveedor configurado: queda registrado pero no sale
+  FAILED
+}
+
+/// Registro de cada correo. dedupeKey evita mandar dos veces el mismo aviso.
+model EmailLog {
+  id          String      @id @default(cuid())
+  gymId       String
+  memberId    String?
+  templateId  String?
+  kind        EmailKind
+  to          String
+  subject     String
+  html        String      @db.Text
+  status      EmailStatus @default(QUEUED)
+  error       String?
+  providerId  String?
+  dedupeKey   String?
+  createdById String?
+  createdAt   DateTime    @default(now())
+
+  gym      Gym            @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member   Member?        @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  template EmailTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+
+  @@unique([gymId, dedupeKey])
+  @@index([gymId, createdAt])
+  @@index([memberId, createdAt])
+}
+
+// --------------------------------------------------------- Links de pago
+
+enum PaymentLinkKind {
+  RENEWAL // renueva la cuota con el plan indicado
+  DEBT // salda (parte de) la deuda de una cuota
+}
+
+enum PaymentLinkStatus {
+  PENDING
+  PAID
+  CANCELLED
+}
+
+model PaymentLink {
+  id             String            @id @default(cuid())
+  // Identificador público del link (/pagar/<token>): aleatorio, no adivinable.
+  token          String            @unique
+  gymId          String
+  memberId       String
+  kind           PaymentLinkKind
+  title          String
+  amount         Decimal           @db.Decimal(12, 2)
+  // RENEWAL: qué se renueva.
+  planId         String?
+  disciplineId   String?
+  disciplineIds  String[]
+  groupMemberIds String[]
+  // DEBT: la cuota que se paga.
+  membershipId   String?
+  status         PaymentLinkStatus @default(PENDING)
+  mpPreferenceId String?
+  checkoutUrl    String?
+  mpPaymentId    String?           @unique
+  paymentId      String?           @unique
+  note           String?
+  paidAt         DateTime?
+  expiresAt      DateTime
+  createdById    String?
+  createdAt      DateTime          @default(now())
+
+  gym        Gym         @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member     Member      @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  plan       Plan?       @relation(fields: [planId], references: [id], onDelete: SetNull)
+  membership Membership? @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+
+  @@index([memberId, status])
+}

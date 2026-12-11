@@ -1,0 +1,362 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { after } from "next/server";
+import type { PaymentMethod, ReferralSource } from "@prisma/client";
+
+import { MANAGER_ROLES, requireUser, STAFF_ROLES } from "../auth";
+import { getGym } from "../gym";
+import { prisma } from "../prisma";
+import { assignMembership } from "../membership-service";
+import { notifyPayment, notifyWelcome, sendQrCard } from "../notifications";
+import { REFERRAL_LABEL } from "../referral";
+import { isMinor, normalizeDni } from "../utils";
+import { bool, date, done, fail, num, optStr, str, type ActionState } from "./types";
+
+function memberFields(form: FormData) {
+  const source = str(form, "referralSource");
+  const referralSource = source in REFERRAL_LABEL ? (source as ReferralSource) : null;
+  const birthDate = date(form, "birthDate");
+  const minor = isMinor(birthDate);
+
+  return {
+    dni: normalizeDni(str(form, "dni")),
+    firstName: str(form, "firstName"),
+    lastName: str(form, "lastName"),
+    email: optStr(form, "email"),
+    phone: optStr(form, "phone"),
+    birthDate,
+    address: optStr(form, "address"),
+    emergencyName: optStr(form, "emergencyName"),
+    emergencyPhone: optStr(form, "emergencyPhone"),
+    medicalNotes: optStr(form, "medicalNotes"),
+    notes: optStr(form, "notes"),
+    referralSource,
+    referralDetail: referralSource ? optStr(form, "referralDetail") : null,
+    referredByMemberId: referralSource === "MEMBER" ? optStr(form, "referredByMemberId") : null,
+    referredByUserId: referralSource === "STAFF" ? optStr(form, "referredByUserId") : null,
+    // Los datos del tutor sólo se guardan para menores: si el alumno cumple 18
+    // y se edita la ficha, quedan como estaban hasta que alguien los borre.
+    ...(minor
+      ? {
+          guardianName: optStr(form, "guardianName"),
+          guardianDni: optStr(form, "guardianDni") && normalizeDni(str(form, "guardianDni")),
+          guardianPhone: optStr(form, "guardianPhone"),
+          guardianEmail: optStr(form, "guardianEmail"),
+          guardianRelationship: optStr(form, "guardianRelationship"),
+        }
+      : {}),
+  };
+}
+
+type MemberData = ReturnType<typeof memberFields>;
+
+async function validate(gymId: string, data: MemberData, selfId?: string): Promise<string | null> {
+  if (data.dni.length < 6) return "El DNI debe tener al menos 6 dígitos.";
+  if (!data.firstName) return "El nombre es obligatorio.";
+  if (!data.lastName) return "El apellido es obligatorio.";
+
+  if (isMinor(data.birthDate)) {
+    if (!data.guardianName || !data.guardianPhone)
+      return "El alumno es menor de edad: cargá al menos el nombre y el teléfono del tutor.";
+  }
+
+  if (data.referralSource === "MEMBER") {
+    if (!data.referredByMemberId) return "Elegí qué alumno lo recomendó.";
+    if (data.referredByMemberId === selfId) return "Un alumno no puede recomendarse a sí mismo.";
+    const ok = await prisma.member.count({ where: { id: data.referredByMemberId, gymId } });
+    if (!ok) return "El alumno que recomienda no existe.";
+  }
+  if (data.referralSource === "STAFF") {
+    if (!data.referredByUserId) return "Elegí qué profesor o integrante del equipo lo recomendó.";
+    const ok = await prisma.user.count({ where: { id: data.referredByUserId, gymId } });
+    if (!ok) return "La persona del equipo elegida no existe.";
+  }
+  return null;
+}
+
+const MAX_PHOTO_BYTES = 600 * 1024;
+const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+function photoFile(form: FormData): File | null {
+  const file = form.get("photo");
+  return file instanceof File && file.size > 0 ? file : null;
+}
+
+/** Revisa la foto antes de guardar nada, para no dejar un alta a medias. */
+function photoError(form: FormData): string | null {
+  const file = photoFile(form);
+  if (!file) return null;
+  if (!PHOTO_TYPES.includes(file.type)) return "La foto tiene que ser JPG, PNG o WEBP.";
+  if (file.size > MAX_PHOTO_BYTES) return "La foto es demasiado grande.";
+  return null;
+}
+
+/**
+ * Guarda la foto que vino en el formulario (el navegador ya la achicó). Un
+ * campo "removePhoto" la borra. Sin archivo ni marca, no toca nada.
+ */
+async function savePhoto(memberId: string, form: FormData) {
+  if (bool(form, "removePhoto")) {
+    await prisma.memberPhoto.deleteMany({ where: { memberId } });
+    return;
+  }
+  const file = photoFile(form);
+  if (!file) return;
+  const data = Buffer.from(await file.arrayBuffer());
+  await prisma.memberPhoto.upsert({
+    where: { memberId },
+    create: { memberId, mime: file.type, data },
+    update: { mime: file.type, data },
+  });
+}
+
+export async function createMemberAction(
+  _prev: ActionState,
+  form: FormData,
+): Promise<ActionState> {
+  const user = await requireUser(STAFF_ROLES);
+  const gym = await getGym();
+  const data = memberFields(form);
+
+  const error = await validate(gym.id, data);
+  if (error) return fail(error);
+
+  const duplicated = await prisma.member.findUnique({
+    where: { gymId_dni: { gymId: gym.id, dni: data.dni } },
+  });
+  if (duplicated) return fail(`Ya existe un socio con el DNI ${data.dni}.`);
+
+  const badPhoto = photoError(form);
+  if (badPhoto) return fail(badPhoto);
+
+  const member = await prisma.member.create({
+    data: { ...data, gymId: gym.id, createdById: user.id },
+  });
+  await savePhoto(member.id, form);
+
+  // Alta con membresía en el mismo paso (opcional).
+  const planId = str(form, "planId");
+  let paymentId: string | null = null;
+  if (planId) {
+    try {
+      const res = await assignMembership({
+        memberId: member.id,
+        ...planInputs(form),
+        startDate: date(form, "startDate") ?? new Date(),
+        amount: num(form, "amount"),
+        method: (str(form, "method") || "CASH") as PaymentMethod,
+        registerPayment: bool(form, "registerPayment"),
+        paidAmount: paidNow(form),
+        userId: user.id,
+      });
+      if (res.payment) paymentId = res.payment.id;
+    } catch (e) {
+      // El alta es todo o nada: si la cuota no se pudo registrar, se deshace
+      // el alumno recién creado para que al corregir y reenviar no choque con
+      // su propio DNI.
+      await prisma.member.delete({ where: { id: member.id } });
+      return fail(e instanceof Error ? e.message : "No se pudo asignar el plan.");
+    }
+  }
+
+  // Bienvenida con el carnet QR (y el comprobante si pagó), después de responder.
+  after(async () => {
+    await notifyWelcome(member.id, user.id).catch(() => null);
+    if (paymentId) await notifyPayment(paymentId, user.id).catch(() => null);
+  });
+
+  revalidatePath("/admin/socios");
+  redirect(`/admin/socios/${member.id}?ok=creado`);
+}
+
+export async function updateMemberAction(
+  _prev: ActionState,
+  form: FormData,
+): Promise<ActionState> {
+  await requireUser(STAFF_ROLES);
+  const gym = await getGym();
+  const id = str(form, "id");
+  const data = memberFields(form);
+
+  const exists = await prisma.member.count({ where: { id, gymId: gym.id } });
+  if (!exists) return fail("El alumno no existe.");
+
+  const error = await validate(gym.id, data, id);
+  if (error) return fail(error);
+
+  const duplicated = await prisma.member.findFirst({
+    where: { gymId: gym.id, dni: data.dni, NOT: { id } },
+  });
+  if (duplicated) return fail(`Otro socio ya usa el DNI ${data.dni}.`);
+
+  const badPhoto = photoError(form);
+  if (badPhoto) return fail(badPhoto);
+
+  await prisma.member.update({ where: { id }, data });
+  await savePhoto(id, form);
+
+  revalidatePath(`/admin/socios/${id}`);
+  revalidatePath("/admin/socios");
+  return done("Datos actualizados.");
+}
+
+export async function toggleSuspendAction(form: FormData) {
+  await requireUser(MANAGER_ROLES);
+  const id = str(form, "id");
+  const member = await prisma.member.findUnique({ where: { id } });
+  if (!member) return;
+
+  await prisma.member.update({
+    where: { id },
+    data: { suspended: !member.suspended },
+  });
+  revalidatePath(`/admin/socios/${id}`);
+  revalidatePath("/admin/socios");
+}
+
+export async function deleteMemberAction(form: FormData) {
+  await requireUser(["OWNER"]);
+  const gym = await getGym();
+  const id = str(form, "id");
+  // Borra cuotas, pagos y asistencias del alumno: se pide confirmación explícita.
+  if (!bool(form, "confirm")) return;
+  await prisma.member.deleteMany({ where: { id, gymId: gym.id } });
+  revalidatePath("/admin/socios");
+  redirect("/admin/socios?ok=eliminado");
+}
+
+/** "Cobrado ahora": vacío = el total de la cuota; menos = queda deuda. */
+function paidNow(form: FormData): number | null {
+  return str(form, "paidAmount") === "" ? null : Math.max(num(form, "paidAmount"), 0);
+}
+
+function planInputs(form: FormData) {
+  return {
+    planId: str(form, "planId"),
+    disciplineId: optStr(form, "disciplineId"),
+    disciplineIds: form.getAll("disciplineIds").map(String),
+    groupMemberIds: form.getAll("groupMemberIds").map(String),
+  };
+}
+
+export async function renewMembershipAction(
+  _prev: ActionState,
+  form: FormData,
+): Promise<ActionState> {
+  const user = await requireUser(STAFF_ROLES);
+  const memberId = str(form, "memberId");
+  const planId = str(form, "planId");
+  if (!planId) return fail("Elegí un plan.");
+
+  const gym = await getGym();
+  const exists = await prisma.member.count({ where: { id: memberId, gymId: gym.id } });
+  if (!exists) return fail("El alumno no existe.");
+
+  let paymentId: string | null = null;
+  let due = 0;
+  try {
+    const res = await assignMembership({
+      memberId,
+      ...planInputs(form),
+      startDate: date(form, "startDate") ?? new Date(),
+      amount: num(form, "amount"),
+      method: (str(form, "method") || "CASH") as PaymentMethod,
+      registerPayment: bool(form, "registerPayment"),
+      paidAmount: paidNow(form),
+      userId: user.id,
+      note: optStr(form, "notes"),
+      discountAmount: num(form, "discountAmount"),
+      discountReason: optStr(form, "discountReason"),
+    });
+    paymentId = res.payment?.id ?? null;
+    due = Number(res.membership.price) - Number(res.payment?.amount ?? 0);
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : "No se pudo renovar la cuota.");
+  }
+
+  if (paymentId) {
+    const id = paymentId;
+    after(() => notifyPayment(id, user.id).catch(() => null));
+  }
+
+  revalidatePath("/admin/socios", "layout");
+  revalidatePath("/admin");
+  return done(
+    due > 0.009
+      ? `Cuota registrada. Queda un saldo pendiente de $ ${due.toLocaleString("es-AR")}.`
+      : "Cuota registrada.",
+  );
+}
+
+export async function registerPaymentAction(
+  _prev: ActionState,
+  form: FormData,
+): Promise<ActionState> {
+  const user = await requireUser(STAFF_ROLES);
+  const gym = await getGym();
+  const memberId = str(form, "memberId");
+  const amount = num(form, "amount");
+  if (amount <= 0) return fail("El importe debe ser mayor a cero.");
+  const exists = await prisma.member.count({ where: { id: memberId, gymId: gym.id } });
+  if (!exists) return fail("El alumno no existe.");
+
+  // Pago a cuenta de una cuota con saldo (o pago suelto si no se elige ninguna).
+  const membershipId = optStr(form, "membershipId");
+  let concept = optStr(form, "concept");
+  if (membershipId) {
+    const membership = await prisma.membership.findFirst({
+      where: { id: membershipId, memberId, gymId: gym.id },
+      include: { plan: true },
+    });
+    if (!membership) return fail("La cuota elegida no existe.");
+    concept ??= `Pago a cuenta — cuota ${membership.plan.name}`;
+  }
+
+  const payment = await prisma.payment.create({
+    data: {
+      gymId: gym.id,
+      memberId,
+      membershipId,
+      amount,
+      method: (str(form, "method") || "CASH") as PaymentMethod,
+      concept: concept ?? "Pago",
+      paidAt: date(form, "paidAt") ?? new Date(),
+      createdById: user.id,
+    },
+  });
+  after(() => notifyPayment(payment.id, user.id).catch(() => null));
+
+  revalidatePath(`/admin/socios/${memberId}`);
+  revalidatePath("/admin/pagos");
+  return done("Pago registrado.");
+}
+
+export async function deletePaymentAction(form: FormData) {
+  await requireUser(MANAGER_ROLES);
+  const id = str(form, "id");
+  const payment = await prisma.payment.findUnique({ where: { id } });
+  if (!payment) return;
+  await prisma.payment.delete({ where: { id } });
+  revalidatePath(`/admin/socios/${payment.memberId}`);
+  revalidatePath("/admin/pagos");
+}
+
+/** Envía el carnet QR por correo al alumno (o a su tutor). */
+export async function sendQrCardAction(
+  _prev: ActionState,
+  form: FormData,
+): Promise<ActionState> {
+  const user = await requireUser(STAFF_ROLES);
+  const gym = await getGym();
+  const memberId = str(form, "memberId");
+  const exists = await prisma.member.count({ where: { id: memberId, gymId: gym.id } });
+  if (!exists) return fail("El alumno no existe.");
+
+  const r = await sendQrCard(memberId, user.id);
+  revalidatePath(`/admin/socios/${memberId}`);
+  if (r === "no-email") return fail("El alumno no tiene email cargado (ni su tutor).");
+  if (r === "failed") return fail("No se pudo enviar. Mirá el detalle en Correos.");
+  return done(r === "simulated" ? "Registrado (modo prueba: el correo no sale hasta configurar el proveedor)." : "Carnet enviado por correo.");
+}

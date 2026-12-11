@@ -1,0 +1,4 @@
+﻿DNI,Nombre,Apellido,Email,Telefono,Fecha de nacimiento,Domicilio,Plan,Vencimiento,Socio desde,Observaciones medicas
+30123456,Lucia,Gomez,lucia.gomez@mail.com,+54 11 4444-5555,12/05/1992,Av. Rivadavia 1234,Pase Libre,31/10/2026,01/03/2024,Sin observaciones
+28987654,Martin,Suarez,martin.suarez@mail.com,+54 11 4444-6666,03/11/1987,Belgrano 500,3 dias por semana,15/10/2026,10/07/2023,Lesion de rodilla derecha
+33456789,Sofia,Ramirez,,+54 11 4444-7777,25/02/1998,,Solo musculacion,05/10/2026,22/01/2025,

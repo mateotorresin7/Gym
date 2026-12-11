@@ -1,0 +1,104 @@
+import "server-only";
+
+import { memberDebt } from "./debt";
+import { eventTemplate, sendTemplate } from "./email";
+import { PAYMENT_METHOD_LABEL } from "./expenses";
+import { prisma } from "./prisma";
+import { membershipLabel } from "./plans";
+import { formatDate, formatMoney } from "./utils";
+
+/**
+ * Correos de evento. Nunca interrumpen la operación que los dispara: si algo
+ * falla queda registrado en el log de correos y listo.
+ */
+
+async function gymOf(gymId: string) {
+  return prisma.gym.findUniqueOrThrow({ where: { id: gymId } });
+}
+
+const memberInclude = {
+  memberships: {
+    where: { status: { not: "CANCELLED" as const } },
+    orderBy: { endDate: "desc" as const },
+    take: 1,
+    include: { plan: true, discipline: true, disciplines: true },
+  },
+};
+
+function baseVars(m: { firstName: string; lastName: string; dni: string }) {
+  return {
+    nombre: m.firstName,
+    apellido: m.lastName,
+    nombre_completo: `${m.firstName} ${m.lastName}`,
+    dni: m.dni,
+  };
+}
+
+/** Bienvenida al dar de alta (incluye plan, vencimiento y carnet QR). */
+export async function notifyWelcome(memberId: string, createdById?: string | null) {
+  const member = await prisma.member.findUnique({ where: { id: memberId }, include: memberInclude });
+  if (!member) return;
+  const template = await eventTemplate(member.gymId, "WELCOME");
+  if (!template?.enabled) return;
+  const latest = member.memberships[0];
+  return sendTemplate({
+    gym: await gymOf(member.gymId),
+    template,
+    member,
+    vars: {
+      ...baseVars(member),
+      plan: latest ? (membershipLabel(latest) ?? undefined) : undefined,
+      vencimiento: latest ? formatDate(latest.endDate) : undefined,
+    },
+    dedupeKey: `welcome:${member.id}`,
+    createdById,
+  });
+}
+
+/** Reenvío del carnet QR, a pedido desde la ficha (sin límite de envíos). */
+export async function sendQrCard(memberId: string, createdById: string) {
+  const member = await prisma.member.findUnique({ where: { id: memberId } });
+  if (!member) return "no-email" as const;
+  const template = await eventTemplate(member.gymId, "QR_CARD");
+  if (!template) return "no-email" as const;
+  return sendTemplate({
+    gym: await gymOf(member.gymId),
+    template,
+    member,
+    vars: baseVars(member),
+    createdById,
+  });
+}
+
+/** Confirmación de un pago registrado (en recepción o por link). */
+export async function notifyPayment(paymentId: string, createdById?: string | null) {
+  const payment = await prisma.payment.findUnique({
+    where: { id: paymentId },
+    include: {
+      member: { include: memberInclude },
+      membership: { include: { plan: true, discipline: true, disciplines: true } },
+    },
+  });
+  if (!payment) return;
+  const template = await eventTemplate(payment.gymId, "PAYMENT_RECEIVED");
+  if (!template?.enabled) return;
+
+  const latest = payment.member.memberships[0];
+  const debt = await memberDebt(payment.gymId, payment.memberId);
+  return sendTemplate({
+    gym: await gymOf(payment.gymId),
+    template,
+    member: payment.member,
+    vars: {
+      ...baseVars(payment.member),
+      monto: formatMoney(payment.amount),
+      fecha_pago: formatDate(payment.paidAt),
+      medio_pago: PAYMENT_METHOD_LABEL[payment.method] ?? payment.method,
+      plan: payment.membership ? (membershipLabel(payment.membership) ?? undefined) : undefined,
+      vencimiento: latest && latest.endDate > new Date() ? formatDate(latest.endDate) : undefined,
+      deuda: debt.total > 0 ? formatMoney(debt.total) : undefined,
+    },
+    dedupeKey: `payment:${payment.id}`,
+    createdById,
+  });
+}
