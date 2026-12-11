@@ -32,9 +32,9 @@ export async function createPaymentLinkAction(
   try {
     if (str(form, "kind") === "DEBT") {
       const debt = await memberDebt(gym.id, member.id);
-      const item = debt.items.find((i) => i.membershipId === str(form, "membershipId"));
-      if (!item) return fail("Esa cuota no tiene saldo pendiente.");
-      await createDebtLink(gym, member.id, item.membershipId, item.due, item.label, user.id);
+      const item = debt.items.find((i) => i.ref === str(form, "debtRef"));
+      if (!item) return fail("Eso ya no tiene saldo pendiente.");
+      await createDebtLink(gym, member.id, item, user.id);
     } else {
       await createRenewalLink(gym, member.id, user.id);
     }

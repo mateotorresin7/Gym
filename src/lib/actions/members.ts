@@ -12,6 +12,7 @@ import { assignMembership } from "../membership-service";
 import { notifyPayment, notifyWelcome, sendQrCard } from "../notifications";
 import { REFERRAL_LABEL } from "../referral";
 import { isMinor, normalizeDni } from "../utils";
+import { parseDebtRef } from "../debt";
 import { bool, date, done, fail, num, optStr, str, type ActionState } from "./types";
 
 function memberFields(form: FormData) {
@@ -335,16 +336,26 @@ export async function registerPaymentAction(
   const exists = await prisma.member.count({ where: { id: memberId, gymId: gym.id } });
   if (!exists) return fail("El alumno no existe.");
 
-  // Pago a cuenta de una cuota con saldo (o pago suelto si no se elige ninguna).
-  const membershipId = optStr(form, "membershipId");
+  // Pago a cuenta de una cuota o de un cargo con saldo (o pago suelto).
+  const target = parseDebtRef(optStr(form, "debtRef"));
   let concept = optStr(form, "concept");
-  if (membershipId) {
+  let membershipId: string | null = null;
+  let chargeId: string | null = null;
+  if (target && "membershipId" in target) {
     const membership = await prisma.membership.findFirst({
-      where: { id: membershipId, memberId, gymId: gym.id },
+      where: { id: target.membershipId, memberId, gymId: gym.id },
       include: { plan: true },
     });
     if (!membership) return fail("La cuota elegida no existe.");
+    membershipId = membership.id;
     concept ??= `Pago a cuenta — cuota ${membership.plan.name}`;
+  } else if (target) {
+    const charge = await prisma.charge.findFirst({
+      where: { id: target.chargeId, memberId, gymId: gym.id, cancelled: false },
+    });
+    if (!charge) return fail("El cargo elegido no existe.");
+    chargeId = charge.id;
+    concept ??= charge.concept;
   }
 
   const payment = await prisma.payment.create({
@@ -352,6 +363,7 @@ export async function registerPaymentAction(
       gymId: gym.id,
       memberId,
       membershipId,
+      chargeId,
       amount,
       method: (str(form, "method") || "CASH") as PaymentMethod,
       concept: concept ?? "Pago",
@@ -392,4 +404,45 @@ export async function sendQrCardAction(
   if (r === "no-email") return fail("El alumno no tiene email cargado (ni su tutor).");
   if (r === "failed") return fail("No se pudo enviar. Mirá el detalle en Correos.");
   return done(r === "simulated" ? "Registrado (modo prueba: el correo no sale hasta configurar el proveedor)." : "Carnet enviado por correo.");
+}
+
+// ------------------------------------------------------------------ Cargos
+
+/** Carga una deuda que no es una cuota: matrícula, indumentaria, examen… */
+export async function addChargeAction(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const user = await requireUser(STAFF_ROLES);
+  const gym = await getGym();
+  const memberId = str(form, "memberId");
+  const concept = str(form, "concept");
+  const amount = num(form, "amount");
+  if (!concept) return fail("Escribí el concepto del cargo.");
+  if (amount <= 0) return fail("El importe debe ser mayor a cero.");
+  const exists = await prisma.member.count({ where: { id: memberId, gymId: gym.id } });
+  if (!exists) return fail("El alumno no existe.");
+
+  await prisma.charge.create({
+    data: {
+      gymId: gym.id,
+      memberId,
+      concept,
+      amount,
+      date: date(form, "date") ?? new Date(),
+      notes: optStr(form, "notes"),
+      createdById: user.id,
+    },
+  });
+  revalidatePath(`/admin/socios/${memberId}`);
+  revalidatePath("/admin/pagos");
+  return done("Cargo agregado: ya suma a la deuda del alumno.");
+}
+
+/** Anula un cargo: deja de sumar a la deuda. Los pagos hechos quedan registrados. */
+export async function cancelChargeAction(form: FormData) {
+  await requireUser(MANAGER_ROLES);
+  const gym = await getGym();
+  const charge = await prisma.charge.findFirst({ where: { id: str(form, "id"), gymId: gym.id } });
+  if (!charge) return;
+  await prisma.charge.update({ where: { id: charge.id }, data: { cancelled: true } });
+  revalidatePath(`/admin/socios/${charge.memberId}`);
+  revalidatePath("/admin/pagos");
 }

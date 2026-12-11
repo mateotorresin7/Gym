@@ -14,7 +14,9 @@ import {
   Td,
   Th,
 } from "@/components/ui";
-import { requireUser, STAFF_ROLES } from "@/lib/auth";
+import { MANAGER_ROLES, requireUser, STAFF_ROLES } from "@/lib/auth";
+import { generateRecurringExpenses, upcomingExpenses } from "@/lib/expenses";
+import { getGym } from "@/lib/gym";
 import {
   attendanceSeries,
   dashboardStats,
@@ -22,19 +24,25 @@ import {
   overdueMembers,
   sessionsOfDay,
 } from "@/lib/queries";
-import { daysUntil, formatMoney, formatTime, formatWeekday } from "@/lib/utils";
+import { daysUntil, formatDate, formatMoney, formatTime, formatWeekday } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminDashboard() {
   const user = await requireUser(STAFF_ROLES);
-  const [stats, expiring, overdue, series, today] = await Promise.all([
+  const canSeeExpenses = MANAGER_ROLES.includes(user.role);
+  const [stats, expiring, overdue, series, today, bills] = await Promise.all([
     dashboardStats(),
     expiringMembers(),
     overdueMembers(8),
     attendanceSeries(14),
     sessionsOfDay(new Date()),
+    // Los recurrentes del mes se generan acá también, así el aviso no depende de abrir Gastos.
+    canSeeExpenses
+      ? getGym().then((gym) => generateRecurringExpenses(gym.id)).then(() => upcomingExpenses(7))
+      : Promise.resolve([]),
   ]);
+  const billsTotal = bills.reduce((acc, e) => acc + Number(e.amount), 0);
 
   const isOwner = user.role === "OWNER";
   const maxAttendance = Math.max(...series.map((s) => s.count), 1);
@@ -49,6 +57,29 @@ export default async function AdminDashboard() {
           Esto es lo que está pasando hoy en la academia.
         </p>
       </div>
+
+      {bills.length > 0 && (
+        <Link
+          href="/admin/gastos"
+          className="block rounded-xl bg-amber-500/10 px-4 py-3 text-sm ring-1 ring-amber-500/30 transition-colors hover:bg-amber-500/15"
+        >
+          <p className="font-semibold text-amber-200">
+            ⚠ {bills.length} gasto{bills.length === 1 ? "" : "s"} pendiente{bills.length === 1 ? "" : "s"} vence
+            {bills.length === 1 ? "" : "n"} en los próximos 7 días o ya venció · {formatMoney(billsTotal)}
+          </p>
+          <p className="mt-0.5 truncate text-xs text-amber-200/70">
+            {bills
+              .slice(0, 4)
+              .map((e) => {
+                const d = e.dueDate ? daysUntil(e.dueDate) : null;
+                const when = d === null ? "" : d < 0 ? ` (vencido ${formatDate(e.dueDate!)})` : d === 0 ? " (hoy)" : ` (${formatDate(e.dueDate!)})`;
+                return `${e.description} ${formatMoney(e.amount)}${when}`;
+              })
+              .join(" · ")}
+            {bills.length > 4 ? " · …" : ""}
+          </p>
+        </Link>
+      )}
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <Kpi label="Alumnos activos" value={stats.active} hint={`${stats.total} en total`} tone="emerald" />

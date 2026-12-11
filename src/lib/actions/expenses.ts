@@ -220,3 +220,45 @@ export async function saveExpenseCategoryAction(
   revalidate();
   return done("Categoría agregada.");
 }
+
+export async function renameExpenseCategoryAction(
+  _prev: ActionState,
+  form: FormData,
+): Promise<ActionState> {
+  await requireUser(MANAGER_ROLES);
+  const gym = await getGym();
+  const name = str(form, "name");
+  if (!name) return fail("El nombre no puede quedar vacío.");
+  const category = await prisma.expenseCategory.findFirst({ where: { id: str(form, "id"), gymId: gym.id } });
+  if (!category) return fail("La categoría no existe.");
+  try {
+    await prisma.expenseCategory.update({ where: { id: category.id }, data: { name } });
+  } catch {
+    return fail("Ya existe una categoría con ese nombre.");
+  }
+  revalidate();
+  return done("Guardada.");
+}
+
+/** Oculta o vuelve a mostrar una categoría al cargar gastos (los ya cargados no cambian). */
+export async function toggleExpenseCategoryAction(form: FormData) {
+  await requireUser(MANAGER_ROLES);
+  const gym = await getGym();
+  const category = await prisma.expenseCategory.findFirst({ where: { id: str(form, "id"), gymId: gym.id } });
+  if (!category) return;
+  await prisma.expenseCategory.update({ where: { id: category.id }, data: { active: !category.active } });
+  revalidate();
+}
+
+/** Sólo se borra si ningún gasto ni gasto recurrente la usa; si no, se oculta. */
+export async function deleteExpenseCategoryAction(form: FormData) {
+  await requireUser(MANAGER_ROLES);
+  const gym = await getGym();
+  const category = await prisma.expenseCategory.findFirst({
+    where: { id: str(form, "id"), gymId: gym.id },
+    include: { _count: { select: { expenses: true, recurring: true } } },
+  });
+  if (!category || category._count.expenses + category._count.recurring > 0) return;
+  await prisma.expenseCategory.delete({ where: { id: category.id } });
+  revalidate();
+}

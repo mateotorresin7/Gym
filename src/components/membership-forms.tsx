@@ -2,7 +2,7 @@
 
 import { useActionState, useState } from "react";
 
-import { registerPaymentAction, renewMembershipAction } from "@/lib/actions/members";
+import { addChargeAction, registerPaymentAction, renewMembershipAction } from "@/lib/actions/members";
 import { idle } from "@/lib/actions/types";
 import { toDateInput } from "@/lib/utils";
 import type { PromotionRule } from "@/lib/promotions";
@@ -121,7 +121,7 @@ export function RenewForm({
   );
 }
 
-export type DebtOption = { membershipId: string; label: string; due: string };
+export type DebtOption = { ref: string; label: string; due: string };
 
 export function PaymentForm({ memberId, debts = [] }: { memberId: string; debts?: DebtOption[] }) {
   const [state, action] = useActionState(registerPaymentAction, idle);
@@ -131,14 +131,14 @@ export function PaymentForm({ memberId, debts = [] }: { memberId: string; debts?
       <input type="hidden" name="memberId" value={memberId} />
 
       {debts.length > 0 && (
-        <Field label="Aplicar a" hint="Elegí la cuota que paga, o «Pago suelto» para otro concepto.">
-          <Select name="membershipId" defaultValue={debts[0].membershipId}>
+        <Field label="Aplicar a" hint="Elegí la cuota o el cargo que paga, o «Pago suelto» para otro concepto.">
+          <Select name="debtRef" defaultValue={debts[0].ref}>
             {debts.map((d) => (
-              <option key={d.membershipId} value={d.membershipId}>
+              <option key={d.ref} value={d.ref}>
                 Saldo {d.label} — debe {d.due}
               </option>
             ))}
-            <option value="">Pago suelto (no es de una cuota)</option>
+            <option value="">Pago suelto (no salda ninguna deuda)</option>
           </Select>
         </Field>
       )}
@@ -171,6 +171,42 @@ export function PaymentForm({ memberId, debts = [] }: { memberId: string; debts?
 
       <SubmitButton variant="secondary" className="w-full" pendingLabel="Registrando…">
         Registrar pago
+      </SubmitButton>
+    </form>
+  );
+}
+
+/** Cargo pendiente: suma a la deuda hasta que se paga. */
+export function ChargeForm({ memberId }: { memberId: string }) {
+  const [state, action] = useActionState(addChargeAction, idle);
+  const [key, setKey] = useState(0);
+  const [lastOk, setLastOk] = useState(state);
+  if (state !== lastOk) {
+    setLastOk(state);
+    if (state.ok) setKey((k) => k + 1);
+  }
+
+  return (
+    <form key={key} action={action} className="space-y-4 p-5">
+      <input type="hidden" name="memberId" value={memberId} />
+      <Field label="Concepto">
+        <Input name="concept" placeholder="Matrícula, indumentaria, examen…" required />
+      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Importe">
+          <Input name="amount" inputMode="decimal" placeholder="0" required />
+        </Field>
+        <Field label="Fecha">
+          <Input name="date" type="date" defaultValue={toDateInput(new Date())} />
+        </Field>
+      </div>
+      <Field label="Nota (opcional)">
+        <Input name="notes" />
+      </Field>
+      {state.error && <Alert tone="error">{state.error}</Alert>}
+      {state.ok && state.message && <Alert tone="success">{state.message}</Alert>}
+      <SubmitButton variant="secondary" className="w-full" pendingLabel="Guardando…">
+        Agregar cargo
       </SubmitButton>
     </form>
   );

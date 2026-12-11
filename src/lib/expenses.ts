@@ -113,6 +113,7 @@ export async function expensesOfMonth(period: string) {
     prisma.expenseCategory.findMany({
       where: { gymId: gym.id },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+      include: { _count: { select: { expenses: true, recurring: true } } },
     }),
   ]);
 

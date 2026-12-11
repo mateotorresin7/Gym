@@ -54,6 +54,7 @@ model Gym {
   paymentLinks      PaymentLink[]
   promotions        Promotion[]
   memberLeaves      MemberLeave[]
+  charges           Charge[]
 }
 
 // ---------------------------------------------------------------- Personas
@@ -151,6 +152,7 @@ model Member {
   emailLogs        EmailLog[]
   paymentLinks     PaymentLink[]
   leaves           MemberLeave[]
+  charges          Charge[]
   // Promociones dirigidas a alumnos puntuales.
   promotions       Promotion[]   @relation("PromotionMembers")
   // Cuotas con promoción por referido que usaron a este alumno como referido.
@@ -319,6 +321,8 @@ model Payment {
   gymId        String
   memberId     String
   membershipId String?
+  // Pago de un cargo suelto (matrícula, indumentaria…) en vez de una cuota.
+  chargeId     String?
   amount       Decimal       @db.Decimal(12, 2)
   method       PaymentMethod @default(CASH)
   paidAt       DateTime      @default(now())
@@ -332,6 +336,7 @@ model Payment {
   gym        Gym         @relation(fields: [gymId], references: [id], onDelete: Cascade)
   member     Member      @relation(fields: [memberId], references: [id], onDelete: Cascade)
   membership Membership? @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+  charge     Charge?     @relation(fields: [chargeId], references: [id], onDelete: SetNull)
   createdBy  User?       @relation("PaymentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
 
   @@index([gymId, paidAt])
@@ -697,6 +702,7 @@ model PaymentLink {
   groupMemberIds String[]
   // DEBT: la cuota que se paga.
   membershipId   String?
+  chargeId       String?
   status         PaymentLinkStatus @default(PENDING)
   mpPreferenceId String?
   checkoutUrl    String?
@@ -782,4 +788,27 @@ model Promotion {
   memberships Membership[]
 
   @@unique([gymId, name])
+}
+
+/// Cargo pendiente que no es una cuota: matrícula, indumentaria, clase suelta,
+/// examen… Suma a la deuda del alumno hasta que los pagos asociados lo cubren.
+model Charge {
+  id          String   @id @default(cuid())
+  gymId       String
+  memberId    String
+  concept     String
+  amount      Decimal  @db.Decimal(12, 2)
+  date        DateTime @default(now())
+  notes       String?
+  // Anulado: deja de sumar a la deuda (los pagos ya hechos quedan).
+  cancelled   Boolean  @default(false)
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  gym      Gym       @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member   Member    @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  payments Payment[]
+
+  @@index([gymId, cancelled])
+  @@index([memberId, date])
 }

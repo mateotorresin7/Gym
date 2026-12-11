@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import {
   CategoryForm,
+  CategoryList,
   ExpenseForm,
   RecurringExpenseForm,
 } from "@/components/expense-forms";
@@ -329,7 +330,18 @@ export default async function GastosPage({
           </Card>
 
           <Card>
-            <CardHeader title="Categorías" description={categories.map((c) => c.name).join(" · ")} />
+            <CardHeader
+              title="Categorías"
+              description="Renombrar cambia también los gastos ya cargados. Una categoría con gastos no se borra: se oculta."
+            />
+            <CategoryList
+              categories={categories.map((c) => ({
+                id: c.id,
+                name: c.name,
+                active: c.active,
+                uses: c._count.expenses + c._count.recurring,
+              }))}
+            />
             <CategoryForm />
           </Card>
         </div>

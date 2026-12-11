@@ -93,7 +93,7 @@ Abrí http://localhost:3000.
 | `/admin/socios` | Listado con buscador (nombre, DNI, email, teléfono) y filtros por estado. | Todo el staff |
 | `/admin/socios/nuevo` | Alta de socio, con opción de cobrar la primera cuota en el mismo paso. | Todo el staff |
 | `/admin/socios/importar` | Importación masiva desde `.csv` o `.xlsx`: detecta las columnas solas, deja corregir el mapeo, muestra vista previa y reporta fila por fila lo que no pudo cargar. | Dueño y recepción |
-| `/admin/socios/[id]` | Ficha completa: estado, saldo, renovación de cuota (con pago parcial), pagos a cuenta, **links de pago** (copiar, WhatsApp, correo), envío del carnet por mail, correos enviados, cobros sueltos, historial de cuotas y pagos, asistencias, reservas, edición de datos, suspensión. | Todo el staff |
+| `/admin/socios/[id]` | Ficha completa: estado, saldo, renovación de cuota (con pago parcial), pagos a cuenta, **links de pago** (copiar, WhatsApp, correo), envío del carnet por mail, correos enviados, cobros sueltos, **cargos pendientes** (matrícula, indumentaria…), historial de cuotas y pagos, asistencias, reservas, edición de datos, suspensión. | Todo el staff |
 | `/admin/turnos` | Agenda por día: cada turno con su lista de anotados; recepción puede **anotar socios a mano**, marcar presente/ausente, quitar reservas y cancelar la clase. | Todo el staff |
 | `/admin/asistencias` | Asistencias del día (kiosco + manuales) y carga manual. | Todo el staff |
 | `/admin/clases` | Alta y edición de disciplinas + generador de grilla (repetir una clase X días de la semana durante N semanas). | Dueño y recepción |
@@ -110,7 +110,8 @@ Abrí http://localhost:3000.
 
 ## Reglas de negocio implementadas
 
-- **Alumnos.** Foto (se achica en el navegador y se guarda en la base), cómo
+- **Alumnos.** Foto desde un archivo o con la webcam de la PC («Sacar foto con
+  la cámara»; se achica en el navegador y se guarda en la base), cómo
   conoció la academia (alumno o profesor que lo recomendó, publicidad, redes,
   otros) y, si es menor de 18, datos obligatorios del tutor.
 - **Vencimientos.** Los planes mensuales, semestrales y anuales vencen el mismo
@@ -126,6 +127,13 @@ Abrí http://localhost:3000.
   cobrar menos que el total (o nada) al renovar, y registrar pagos a cuenta
   contra una cuota. Las cuotas cargadas antes de esta función o importadas no
   llevan saldo (`trackBalance = false`), porque no se sabe si se cobraron.
+  Lo que no es una cuota (matrícula, indumentaria, examen) se carga como
+  **cargo** desde la ficha («Cargar deuda»): suma al saldo hasta que los pagos
+  asociados lo cubren, se puede pagar en partes, por link de Mercado Pago, y el
+  dueño o administración lo pueden anular.
+- **Gastos.** Las categorías se renombran, se ocultan (dejan de ofrecerse al
+  cargar gastos) o se borran si nunca se usaron. El Resumen avisa al dueño y a
+  administración de los gastos pendientes que vencen en los próximos 7 días.
 - **Correos.** Sin `RESEND_API_KEY` y `EMAIL_FROM` funcionan en **modo prueba**:
   se registran en `/admin/correos` pero no salen. Cada aviso automático tiene una
   clave única (no sale dos veces) y, si un día no corrió, al siguiente se pone al

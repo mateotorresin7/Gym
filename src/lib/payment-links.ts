@@ -134,9 +134,7 @@ export async function renewalLinkForReminder(gym: Gym, memberId: string) {
 export async function createDebtLink(
   gym: Gym,
   memberId: string,
-  membershipId: string,
-  due: number,
-  label: string,
+  item: { membershipId: string | null; chargeId: string | null; due: number; label: string },
   userId: string | null,
 ) {
   const member = await prisma.member.findFirst({ where: { id: memberId, gymId: gym.id } });
@@ -147,9 +145,10 @@ export async function createDebtLink(
       gymId: gym.id,
       memberId,
       kind: "DEBT",
-      title: `Saldo cuota ${label}`,
-      amount: due,
-      membershipId,
+      title: `Saldo ${item.label}`,
+      amount: item.due,
+      membershipId: item.membershipId,
+      chargeId: item.chargeId,
       expiresAt: addDays(new Date(), LINK_DAYS),
       createdById: userId,
     },
@@ -226,12 +225,13 @@ export async function settleLink(linkId: string, opts: { externalId: string; amo
         });
         paymentId = res.payment.id;
       }
-    } else if (link.kind === "DEBT" && link.membershipId) {
+    } else if (link.kind === "DEBT" && (link.membershipId || link.chargeId)) {
       const p = await prisma.payment.create({
         data: {
           gymId: link.gymId,
           memberId: link.memberId,
           membershipId: link.membershipId,
+          chargeId: link.chargeId,
           amount: opts.amount,
           method: "MERCADOPAGO",
           concept: `${link.title} — pago online`,

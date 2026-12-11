@@ -24,7 +24,7 @@ export type LinkView = {
   note: string | null;
 };
 
-type DebtView = { membershipId: string; label: string; due: string };
+type DebtView = { ref: string; label: string; due: string };
 
 function Feedback({ state }: { state: { error?: string; ok?: boolean; message?: string } }) {
   return (
@@ -116,9 +116,9 @@ export function PaymentLinksPanel({
           <form action={action} className="flex gap-2">
             <input type="hidden" name="memberId" value={memberId} />
             <input type="hidden" name="kind" value="DEBT" />
-            <Select name="membershipId" className="min-w-0 flex-1" defaultValue={debts[0].membershipId}>
+            <Select name="debtRef" className="min-w-0 flex-1" defaultValue={debts[0].ref}>
               {debts.map((d) => (
-                <option key={d.membershipId} value={d.membershipId}>
+                <option key={d.ref} value={d.ref}>
                   Deuda {d.label} — {d.due}
                 </option>
               ))}

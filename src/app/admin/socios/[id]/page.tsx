@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 
 import { PaymentLinksPanel, SendQrButton, type LinkView } from "@/components/billing-panel";
 import { MemberForm } from "@/components/member-form";
-import { PaymentForm, RenewForm } from "@/components/membership-forms";
+import { ChargeForm, PaymentForm, RenewForm } from "@/components/membership-forms";
 import {
   Badge,
   Button,
@@ -25,6 +25,7 @@ import { manualAttendanceAction } from "@/lib/actions/attendance";
 import { toggleMarketingAction } from "@/lib/actions/emails";
 import {
   deleteMemberAction,
+  cancelChargeAction,
   deletePaymentAction,
   reactivateMemberAction,
   suspendMemberAction,
@@ -158,7 +159,7 @@ export default async function MemberDetailPage({
   ]);
   const openLeave = member.suspended ? member.leaves.find((l) => !l.endedAt) : undefined;
   const debtOptions = debt.items.map((i) => ({
-    membershipId: i.membershipId,
+    ref: i.ref,
     label: `${i.label} (${formatDate(i.startDate)})`,
     due: formatMoney(i.due),
   }));
@@ -434,10 +435,18 @@ export default async function MemberDetailPage({
             <CardHeader
               title={debt.total > 0 ? "Registrar pago" : "Otro cobro"}
               description={
-                debt.total > 0 ? `Debe ${formatMoney(debt.total)}: el pago se aplica a la cuota elegida.` : undefined
+                debt.total > 0 ? `Debe ${formatMoney(debt.total)}: el pago se aplica a la cuota o cargo elegido.` : undefined
               }
             />
             <PaymentForm memberId={member.id} debts={debtOptions} />
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="Cargar deuda"
+              description="Para lo que no es una cuota: matrícula, indumentaria, examen. Suma al saldo hasta que se paga."
+            />
+            <ChargeForm memberId={member.id} />
           </Card>
 
           <Card>
@@ -583,6 +592,46 @@ export default async function MemberDetailPage({
               </>
             )}
           </Card>
+
+          {member.charges.length > 0 && (
+            <Card>
+              <CardHeader title="Cargos" description="Deudas que no son cuotas." />
+              <ul className="divide-y divide-ink-850 text-sm">
+                {member.charges.map((c) => {
+                  const paid = c.payments.reduce((acc, p) => acc + Number(p.amount), 0);
+                  const due = Math.max(Number(c.amount) - paid, 0);
+                  return (
+                    <li key={c.id} className="flex items-center justify-between gap-3 px-5 py-3">
+                      <div className="min-w-0">
+                        <p className={cn("font-medium text-white", c.cancelled && "text-ink-500 line-through")}>
+                          {c.concept}
+                        </p>
+                        <p className="text-xs text-ink-500">
+                          {formatDate(c.date)} · {formatMoney(c.amount)}
+                          {c.notes ? ` · ${c.notes}` : ""}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-3">
+                        {c.cancelled ? (
+                          <Badge className="bg-ink-800 text-ink-400 ring-ink-700">Anulado</Badge>
+                        ) : due > 0.009 ? (
+                          <span className="font-semibold text-rose-400">debe {formatMoney(due)}</span>
+                        ) : (
+                          <Badge className="bg-emerald-500/10 text-emerald-300 ring-emerald-500/30">Pagado</Badge>
+                        )}
+                        {!c.cancelled && due > 0.009 && (user.role === "OWNER" || user.role === "ADMIN") && (
+                          <form action={cancelChargeAction}>
+                            <input type="hidden" name="id" value={c.id} />
+                            <button className="text-xs text-ink-600 hover:text-rose-400">anular</button>
+                          </form>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </Card>
+          )}
 
           <Card>
             <CardHeader title="Pagos" />

@@ -3,8 +3,11 @@
 import { useActionState, useEffect, useRef } from "react";
 
 import {
+  deleteExpenseCategoryAction,
+  renameExpenseCategoryAction,
   saveExpenseAction,
   saveExpenseCategoryAction,
+  toggleExpenseCategoryAction,
   saveRecurringExpenseAction,
 } from "@/lib/actions/expenses";
 import { idle } from "@/lib/actions/types";
@@ -230,5 +233,57 @@ export function CategoryForm() {
       </div>
       <Feedback state={state} />
     </form>
+  );
+}
+
+export type CategoryRow = { id: string; name: string; active: boolean; uses: number };
+
+/** Lista editable de categorías: renombrar, ocultar o borrar (si nunca se usó). */
+export function CategoryList({ categories }: { categories: CategoryRow[] }) {
+  return (
+    <ul className="divide-y divide-ink-850">
+      {categories.map((c) => (
+        <CategoryItem key={c.id} category={c} />
+      ))}
+    </ul>
+  );
+}
+
+function CategoryItem({ category: c }: { category: CategoryRow }) {
+  const [state, action] = useActionState(renameExpenseCategoryAction, idle);
+  return (
+    <li className="space-y-1 px-5 py-2.5">
+      <div className="flex items-center gap-2">
+        <form action={action} className="flex min-w-0 flex-1 gap-2">
+          <input type="hidden" name="id" value={c.id} />
+          <Input
+            name="name"
+            defaultValue={c.name}
+            aria-label="Nombre de la categoría"
+            className={c.active ? "" : "text-ink-500"}
+          />
+          <SubmitButton size="sm" variant="secondary" pendingLabel="…">
+            Guardar
+          </SubmitButton>
+        </form>
+        <form action={toggleExpenseCategoryAction}>
+          <input type="hidden" name="id" value={c.id} />
+          <button className="px-1 text-xs text-ink-500 hover:text-white">
+            {c.active ? "ocultar" : "mostrar"}
+          </button>
+        </form>
+        {c.uses === 0 && (
+          <form action={deleteExpenseCategoryAction}>
+            <input type="hidden" name="id" value={c.id} />
+            <button className="px-1 text-xs text-ink-600 hover:text-rose-400">borrar</button>
+          </form>
+        )}
+      </div>
+      <p className="text-xs text-ink-600">
+        {c.uses === 0 ? "Sin gastos" : `${c.uses} gasto${c.uses === 1 ? "" : "s"}`}
+        {c.active ? "" : " · oculta al cargar gastos"}
+      </p>
+      {state.error && <p className="text-xs text-rose-400">{state.error}</p>}
+    </li>
   );
 }
