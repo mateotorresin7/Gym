@@ -139,7 +139,7 @@ Abrí http://localhost:3000.
 - **Gastos.** Las categorías se renombran, se ocultan (dejan de ofrecerse al
   cargar gastos) o se borran si nunca se usaron. El Resumen avisa al dueño y a
   administración de los gastos pendientes que vencen en los próximos 7 días.
-- **Correos.** Sin `RESEND_API_KEY` y `EMAIL_FROM` funcionan en **modo prueba**:
+- **Correos.** Salen por Gmail (`GMAIL_USER` + `GMAIL_APP_PASSWORD`), otro SMTP o Resend, el primero que esté configurado. Sin ninguno funcionan en **modo prueba**:
   se registran en `/admin/correos` pero no salen. Cada aviso automático tiene una
   clave única (no sale dos veces) y, si un día no corrió, al siguiente se pone al
   día sin mandar textos fuera de fecha. En planes familiares avisa al titular. Si
@@ -299,9 +299,10 @@ imprime. Sin argumentos, lista los usuarios cargados.
 1. Subí el repo a GitHub.
 2. Importalo en [Vercel](https://vercel.com) y cargá `DATABASE_URL`, `DIRECT_URL` y
    `AUTH_SECRET` como variables de entorno.
-3. Para correos y cobros online, cargá también `APP_URL`, `RESEND_API_KEY`,
-   `EMAIL_FROM`, `CRON_SECRET`, `MP_ACCESS_TOKEN` y `MP_WEBHOOK_SECRET` (ver
-   `.env.example`). `vercel.json` programa los avisos todos los días a las 9 h
+3. Para correos y cobros online, cargá también `CRON_SECRET`, el envío de
+   correos (`GMAIL_USER` + `GMAIL_APP_PASSWORD` con una cuenta de Gmail, sin
+   dominio; o `RESEND_API_KEY` + `EMAIL_FROM` con dominio propio), y
+   `MP_ACCESS_TOKEN` y `MP_WEBHOOK_SECRET` (ver `.env.example`). `vercel.json` programa los avisos todos los días a las 9 h
    (12 UTC). En Mercado Pago, configurá el webhook de pagos apuntando a
    `https://tu-dominio/api/mercadopago/webhook`.
 4. El `build` corre `prisma generate`. Para aplicar el esquema la primera vez y en

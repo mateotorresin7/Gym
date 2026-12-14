@@ -5,7 +5,7 @@ import type { Prisma } from "@prisma/client";
 
 import { MANAGER_ROLES, requireUser } from "../auth";
 import { runEmailAutomations } from "../email-automations";
-import { EVENT_KINDS, emailMode, gymVars, sendBulk, sendEmail, appUrl } from "../email";
+import { EVENT_KINDS, emailMode, emailProvider, gymVars, sendBulk, sendEmail, appUrl } from "../email";
 import { renderHtml, renderText, SAMPLE_VARS } from "../email-render";
 import { getGym } from "../gym";
 import { prisma } from "../prisma";
@@ -190,6 +190,11 @@ export async function sendPromotionAction(
 
   const recipients = await audienceMembers(gym.id, audience);
   if (!recipients.length) return fail("No hay alumnos con email en ese grupo (o se dieron de baja).");
+  // Gmail corta en ~500 por día y bloquearía también los avisos de cuota.
+  if (emailProvider() !== "resend" && emailMode() === "live" && recipients.length > 450)
+    return fail(
+      `Son ${recipients.length} destinatarios y Gmail permite unos 500 correos por día (incluidos los avisos de cuota). Mandala por grupos, en días distintos.`,
+    );
 
   const r = await sendBulk({ gym, subject, body, recipients, createdById: user.id });
   revalidate();

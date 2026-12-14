@@ -4,7 +4,7 @@ import { PromotionForm, RunAutomationsButton, TemplateForm } from "@/components/
 import { Badge, Button, Card, CardHeader, EmptyState } from "@/components/ui";
 import { deleteEmailTemplateAction } from "@/lib/actions/emails";
 import { MANAGER_ROLES, requireUser } from "@/lib/auth";
-import { EVENT_KINDS, emailMode, ensureEmailTemplates } from "@/lib/email";
+import { EVENT_KINDS, emailMode, emailProvider, ensureEmailTemplates, senderAddress } from "@/lib/email";
 import { timingLabel } from "@/lib/email-render";
 import { getGym } from "@/lib/gym";
 import { mpMode } from "@/lib/mercadopago";
@@ -13,6 +13,8 @@ import { listDisciplines } from "@/lib/queries";
 import { cn, formatDateTime } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
+// Las promociones por Gmail salen de a una: dar tiempo a listas largas.
+export const maxDuration = 300;
 
 const EVENT_HINT: Record<string, string> = {
   WELCOME: "Al dar de alta un alumno con email. Lleva el carnet QR.",
@@ -81,6 +83,7 @@ export default async function CorreosPage({
     (t): t is (typeof templates)[number] => Boolean(t),
   );
   const mode = emailMode();
+  const provider = emailProvider();
   const pay = mpMode();
   const toValues = (t: (typeof templates)[number]) => ({
     id: t.id,
@@ -105,12 +108,12 @@ export default async function CorreosPage({
         <Card className="p-4">
           <p className="label mb-1">Envío de correos</p>
           <p className={cn("font-bold", mode === "live" ? "text-emerald-400" : "text-sky-300")}>
-            {mode === "live" ? "Conectado" : "Modo prueba"}
+            {mode === "live" ? `Conectado${provider === "gmail" ? " (Gmail)" : provider === "resend" ? " (Resend)" : ""}` : "Modo prueba"}
           </p>
           <p className="text-xs text-ink-500">
             {mode === "live"
-              ? `Salen desde ${process.env.EMAIL_FROM}`
-              : "Se registran acá pero no salen. Falta configurar RESEND_API_KEY y EMAIL_FROM."}
+              ? `Salen desde ${senderAddress()}.${provider === "gmail" ? " Gmail permite unos 500 correos por día." : ""}`
+              : "Se registran acá pero no salen. Falta cargar GMAIL_USER y GMAIL_APP_PASSWORD (o Resend)."}
           </p>
         </Card>
         <Card className="p-4">

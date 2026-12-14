@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createHmac } from "node:crypto";
+import { createTransport, type Transporter } from "nodemailer";
 import type { EmailKind, Prisma } from "@prisma/client";
 
 import { renderHtml, renderText, type EmailVars } from "./email-render";
@@ -10,13 +11,43 @@ import { memberQrPng } from "./qr";
 
 // ------------------------------------------------------------ Configuración
 
+export type EmailProvider = "gmail" | "smtp" | "resend";
+
 /**
- * "live": hay proveedor (Resend) y los correos salen.
+ * Por dónde salen los correos, según las variables cargadas:
+ * - Gmail: GMAIL_USER + GMAIL_APP_PASSWORD (no necesita dominio propio).
+ * - SMTP: SMTP_HOST + SMTP_USER + SMTP_PASS (Outlook, el correo del hosting…).
+ * - Resend: RESEND_API_KEY + EMAIL_FROM (con dominio verificado).
+ */
+export function emailProvider(): EmailProvider | null {
+  const env = process.env;
+  if (env.GMAIL_USER && env.GMAIL_APP_PASSWORD) return "gmail";
+  if (env.SMTP_HOST && env.SMTP_USER && env.SMTP_PASS) return "smtp";
+  if (env.RESEND_API_KEY && env.EMAIL_FROM) return "resend";
+  return null;
+}
+
+/** Dirección desde la que salen los correos (para mostrar en el panel). */
+export function senderAddress(): string | null {
+  switch (emailProvider()) {
+    case "gmail":
+      return process.env.GMAIL_USER!;
+    case "smtp":
+      return process.env.EMAIL_FROM || process.env.SMTP_USER!;
+    case "resend":
+      return process.env.EMAIL_FROM!;
+    default:
+      return null;
+  }
+}
+
+/**
+ * "live": hay proveedor y los correos salen.
  * "simulated": sin proveedor, los correos se registran pero no se envían —
- * sirve para probar todo el circuito antes de configurar el dominio.
+ * sirve para probar todo el circuito antes de configurar el envío.
  */
 export function emailMode(): "live" | "simulated" {
-  return process.env.RESEND_API_KEY && process.env.EMAIL_FROM ? "live" : "simulated";
+  return emailProvider() ? "live" : "simulated";
 }
 
 /** URL pública de la app, para links y la imagen del QR en los correos. */
@@ -309,9 +340,82 @@ async function postResend(payload: unknown, path = "/emails") {
 }
 
 function fromAddress(gym: Gym) {
-  const from = process.env.EMAIL_FROM!;
-  // EMAIL_FROM puede ser sólo la dirección: se le antepone el nombre de la academia.
-  return from.includes("<") ? from : `${gym.name} <${from}>`;
+  const from = senderAddress()!;
+  // Puede ser sólo la dirección: se le antepone el nombre de la academia.
+  return from.includes("<") ? from : `"${gym.name.replace(/"/g, "")}" <${from}>`;
+}
+
+// ------------------------------------------------------------ SMTP (Gmail)
+
+let transporter: Transporter | null = null;
+
+function smtp(): Transporter {
+  if (transporter) return transporter;
+  const env = process.env;
+  transporter =
+    emailProvider() === "gmail"
+      ? createTransport({
+          service: "gmail",
+          // La contraseña de aplicación de Google viene en grupos con espacios.
+          auth: { user: env.GMAIL_USER!, pass: env.GMAIL_APP_PASSWORD!.replace(/\s+/g, "") },
+          pool: true,
+          maxConnections: 3,
+        })
+      : createTransport({
+          host: env.SMTP_HOST!,
+          port: Number(env.SMTP_PORT || 587),
+          secure: Number(env.SMTP_PORT) === 465,
+          auth: { user: env.SMTP_USER!, pass: env.SMTP_PASS! },
+          pool: true,
+          maxConnections: 3,
+        });
+  return transporter;
+}
+
+type OutgoingMail = {
+  gym: Gym;
+  to: string;
+  subject: string;
+  html: string;
+  text?: string;
+  attachments?: Attachment[];
+  unsubscribeUrl?: string;
+};
+
+/** Entrega un correo por el proveedor configurado. Devuelve su id, si lo da. */
+async function deliver(mail: OutgoingMail): Promise<string | null> {
+  if (emailProvider() === "resend") {
+    const data = await postResend({
+      from: fromAddress(mail.gym),
+      to: [mail.to],
+      subject: mail.subject,
+      html: mail.html,
+      text: mail.text,
+      ...(mail.gym.email ? { reply_to: mail.gym.email } : {}),
+      ...(mail.attachments?.length
+        ? {
+            attachments: mail.attachments.map((a) => ({
+              filename: a.filename,
+              content: a.content.toString("base64"),
+            })),
+          }
+        : {}),
+      ...(mail.unsubscribeUrl ? { headers: { "List-Unsubscribe": `<${mail.unsubscribeUrl}>` } } : {}),
+    });
+    return typeof data.id === "string" ? data.id : null;
+  }
+
+  const info = await smtp().sendMail({
+    from: fromAddress(mail.gym),
+    to: mail.to,
+    subject: mail.subject,
+    html: mail.html,
+    text: mail.text,
+    ...(mail.gym.email ? { replyTo: mail.gym.email } : {}),
+    attachments: mail.attachments?.map((a) => ({ filename: a.filename, content: a.content })),
+    ...(mail.unsubscribeUrl ? { headers: { "List-Unsubscribe": `<${mail.unsubscribeUrl}>` } } : {}),
+  });
+  return info.messageId ?? null;
 }
 
 /**
@@ -355,28 +459,10 @@ export async function sendEmail(input: SendInput, retry = true): Promise<SendRes
   }
 
   try {
-    const data = await postResend({
-      from: fromAddress(input.gym),
-      to: [input.to],
-      subject: input.subject,
-      html: input.html,
-      text: input.text,
-      ...(input.gym.email ? { reply_to: input.gym.email } : {}),
-      ...(input.attachments?.length
-        ? {
-            attachments: input.attachments.map((a) => ({
-              filename: a.filename,
-              content: a.content.toString("base64"),
-            })),
-          }
-        : {}),
-      ...(input.unsubscribeUrl
-        ? { headers: { "List-Unsubscribe": `<${input.unsubscribeUrl}>` } }
-        : {}),
-    });
+    const providerId = await deliver(input);
     await prisma.emailLog.update({
       where: { id: log.id },
-      data: { status: "SENT", providerId: typeof data.id === "string" ? data.id : null },
+      data: { status: "SENT", providerId },
     });
     return "sent";
   } catch (e) {
@@ -428,8 +514,8 @@ export async function sendTemplate(opts: {
 }
 
 /**
- * Promociones: un correo por alumno, cada uno con su link de baja. En modo
- * real se mandan de a 100 por llamada (API batch de Resend).
+ * Promociones: un correo por alumno, cada uno con su link de baja. Con Resend
+ * se mandan de a 100 por llamada (API batch); por Gmail, de a cinco a la vez.
  */
 export async function sendBulk(opts: {
   gym: Gym;
@@ -482,6 +568,36 @@ export async function sendBulk(opts: {
 
     if (emailMode() === "simulated") {
       result.simulated += chunk.length;
+      continue;
+    }
+
+    // Gmail / SMTP no tienen envío en lote: de a uno, varios a la vez.
+    if (emailProvider() !== "resend") {
+      for (let j = 0; j < chunk.length; j += 5) {
+        await Promise.all(
+          chunk.slice(j, j + 5).map(async (p, k) => {
+            const log = logs[j + k];
+            try {
+              const providerId = await deliver({
+                gym: opts.gym,
+                to: p.member.email,
+                subject: p.subject,
+                html: p.html,
+                text: p.text,
+                unsubscribeUrl: p.unsubscribeUrl,
+              });
+              await prisma.emailLog.update({ where: { id: log.id }, data: { status: "SENT", providerId } });
+              result.sent++;
+            } catch (e) {
+              await prisma.emailLog.update({
+                where: { id: log.id },
+                data: { status: "FAILED", error: e instanceof Error ? e.message.slice(0, 500) : "Error" },
+              });
+              result.failed++;
+            }
+          }),
+        );
+      }
       continue;
     }
 
