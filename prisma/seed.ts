@@ -266,7 +266,8 @@ async function main() {
         dni,
         firstName,
         lastName,
-        email: `${firstName.toLowerCase()}.${lastName.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")}@mail.com`,
+        // Sin email: son alumnos inventados y el envío automático es real.
+        email: null,
         phone: `+54 11 4${String(1000000 + i * 4321).slice(0, 7)}`,
         birthDate: new Date(1985 + (i % 20), i % 12, ((i * 7) % 27) + 1),
         joinedAt: addDays(today, -((i * 23) % 400)),
