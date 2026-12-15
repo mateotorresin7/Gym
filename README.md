@@ -268,8 +268,9 @@ sin registrarlos y puede borrar columnas sin avisar.
 npm run backup
 ```
 
-Guarda toda la base en `backups/gymcore-AAAA-MM-DD.json` (socios, cuotas, pagos,
-clases, turnos, reservas y asistencias). Los hashes de contraseña quedan afuera a
+Guarda **todas las tablas** en `backups/gymcore-AAAA-MM-DD-HHMM.json` (alumnos, cuotas,
+pagos, cargos, gastos, ventas, inventario, interesados, fotos y comprobantes incluidos);
+una tabla nueva entra sola. Los hashes de contraseña quedan afuera a
 propósito. Es **complemento**, no reemplazo, del point-in-time recovery del
 proveedor: para producción, el plan pago de Neon (o equivalente) con PITR es
 obligatorio, y conviene correr este script una vez por día desde una tarea
