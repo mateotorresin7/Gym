@@ -4,7 +4,7 @@ import type { PaymentMethod, Prisma } from "@prisma/client";
 
 import { getGym } from "./gym";
 import { prisma } from "./prisma";
-import { toNumber } from "./utils";
+import { toDateInput, toNumber } from "./utils";
 
 // Inventario y ventas. El stock vive en las variantes y cada cambio deja un
 // movimiento; una venta descuenta stock y genera un pago (o un cargo si queda
@@ -171,7 +171,7 @@ export async function cancelSale(gymId: string, saleId: string, userId: string, 
           variantId: i.variantId,
           qty: i.qty,
           reason: "RETURN",
-          note: `Venta del ${sale.createdAt.toISOString().slice(0, 10)} anulada`,
+          note: `Venta del ${toDateInput(sale.createdAt)} anulada`,
           createdById: userId,
         },
       });
