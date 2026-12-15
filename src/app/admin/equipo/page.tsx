@@ -1,5 +1,5 @@
 import { GymForm, UserForm } from "@/components/settings-forms";
-import { Badge, Button, Card, CardHeader } from "@/components/ui";
+import { Badge, Button, buttonClass, Card, CardHeader } from "@/components/ui";
 import { toggleUserAction } from "@/lib/actions/settings";
 import { requireUser, ROLE_LABEL } from "@/lib/auth";
 import { getGym } from "@/lib/gym";
@@ -112,6 +112,23 @@ export default async function EquipoPage() {
             allowOverdueCheckIn: gym.allowOverdueCheckIn,
           }}
         />
+      </Card>
+
+      <Card>
+        <CardHeader
+          title="Respaldo"
+          description="Una copia de todo el sistema: alumnos, cuotas, pagos, asistencias, gastos, ventas, inventario y fotos."
+        />
+        <div className="flex flex-wrap items-center gap-4 p-5">
+          {/* <a> y no <Link>: es una descarga, y Link la pediría de antemano. */}
+          <a href="/admin/respaldo" className={buttonClass({ variant: "secondary" })}>
+            Descargar respaldo
+          </a>
+          <p className="max-w-xl text-xs text-ink-500">
+            Puede tardar unos segundos. Hacelo una vez por semana y guardalo en un pendrive o en tu
+            nube: tiene datos personales de los alumnos, así que no lo compartas.
+          </p>
+        </div>
       </Card>
     </div>
   );

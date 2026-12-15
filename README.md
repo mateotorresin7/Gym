@@ -268,6 +268,9 @@ sin registrarlos y puede borrar columnas sin avisar.
 npm run backup
 ```
 
+El dueño también lo descarga desde el panel, en **Equipo → Descargar respaldo**
+(`/admin/respaldo`), sin necesidad de tener el proyecto.
+
 Guarda **todas las tablas** en `backups/gymcore-AAAA-MM-DD-HHMM.json` (alumnos, cuotas,
 pagos, cargos, gastos, ventas, inventario, interesados, fotos y comprobantes incluidos);
 una tabla nueva entra sola. Los hashes de contraseña quedan afuera a
