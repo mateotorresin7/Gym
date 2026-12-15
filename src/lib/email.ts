@@ -347,6 +347,9 @@ function fromAddress(gym: Gym) {
 
 // ------------------------------------------------------------ SMTP (Gmail)
 
+const QR_FILENAME = "carnet-qr.png";
+const QR_CID = "carnet-qr";
+
 let transporter: Transporter | null = null;
 
 function smtp(): Transporter {
@@ -405,14 +408,25 @@ async function deliver(mail: OutgoingMail): Promise<string | null> {
     return typeof data.id === "string" ? data.id : null;
   }
 
+  // El QR va dentro del correo y no como imagen externa: se ve aunque el
+  // cliente bloquee imágenes y no suma un link a otro dominio (spam).
+  const qr = mail.attachments?.find((a) => a.filename === QR_FILENAME);
+  const html = qr ? mail.html.replace(/src="[^"]*\/qr\/[^"]+"/g, `src="cid:${QR_CID}"`) : mail.html;
+
   const info = await smtp().sendMail({
     from: fromAddress(mail.gym),
     to: mail.to,
     subject: mail.subject,
-    html: mail.html,
+    html,
     text: mail.text,
-    ...(mail.gym.email ? { replyTo: mail.gym.email } : {}),
-    attachments: mail.attachments?.map((a) => ({ filename: a.filename, content: a.content })),
+    // Por Gmail se responde a la misma cuenta que envía: pedir la respuesta en
+    // otro dominio es una señal de spam.
+    ...(mail.gym.email && emailProvider() !== "gmail" ? { replyTo: mail.gym.email } : {}),
+    attachments: mail.attachments?.map((a) => ({
+      filename: a.filename,
+      content: a.content,
+      ...(a === qr && html !== mail.html ? { cid: QR_CID } : {}),
+    })),
     ...(mail.unsubscribeUrl ? { headers: { "List-Unsubscribe": `<${mail.unsubscribeUrl}>` } } : {}),
   });
   return info.messageId ?? null;
@@ -508,7 +522,7 @@ export async function sendTemplate(opts: {
     dedupeKey: opts.dedupeKey,
     createdById: opts.createdById,
     attachments: usesQr
-      ? [{ filename: "carnet-qr.png", content: await memberQrPng(opts.member.qrToken) }]
+      ? [{ filename: QR_FILENAME, content: await memberQrPng(opts.member.qrToken) }]
       : undefined,
   });
 }
