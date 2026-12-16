@@ -11,7 +11,7 @@ import { prisma } from "../prisma";
 import { assignMembership } from "../membership-service";
 import { notifyPayment, notifyWelcome, sendQrCard } from "../notifications";
 import { REFERRAL_LABEL } from "../referral";
-import { isMinor, normalizeDni } from "../utils";
+import { formatDate, isMinor, normalizeDni } from "../utils";
 import { parseDebtRef } from "../debt";
 import { bool, date, done, fail, num, optStr, str, type ActionState } from "./types";
 
@@ -311,6 +311,14 @@ export async function renewMembershipAction(
   const exists = await prisma.member.count({ where: { id: memberId, gymId: gym.id } });
   if (!exists) return fail("El alumno no existe.");
 
+  // Cuota que ya estaba paga antes de usar el sistema: sólo dueño y recepción,
+  // porque habilita al alumno sin dejar un pago ni una deuda.
+  const paidBefore = bool(form, "paidBefore");
+  const paidUntil = paidBefore ? date(form, "endDate") : null;
+  if (paidBefore && !MANAGER_ROLES.includes(user.role))
+    return fail("Sólo el dueño o recepción pueden cargar una cuota que ya venía paga.");
+  if (paidBefore && !paidUntil) return fail("Indicá hasta qué fecha tiene paga la cuota.");
+
   let paymentId: string | null = null;
   let due = 0;
   try {
@@ -323,13 +331,14 @@ export async function renewMembershipAction(
       registerPayment: bool(form, "registerPayment"),
       paidAmount: paidNow(form),
       userId: user.id,
+      paidUntil,
       note: optStr(form, "notes"),
       discountAmount: num(form, "discountAmount"),
       discountReason: optStr(form, "discountReason"),
       promotionId: optStr(form, "promotionId"),
     });
     paymentId = res.payment?.id ?? null;
-    due = Number(res.membership.price) - Number(res.payment?.amount ?? 0);
+    due = paidUntil ? 0 : Number(res.membership.price) - Number(res.payment?.amount ?? 0);
   } catch (e) {
     return fail(e instanceof Error ? e.message : "No se pudo renovar la cuota.");
   }
@@ -341,6 +350,8 @@ export async function renewMembershipAction(
 
   revalidatePath("/admin/socios", "layout");
   revalidatePath("/admin");
+  if (paidUntil)
+    return done(`Listo: cuota paga hasta el ${formatDate(paidUntil)}. No sumó a la caja ni mandó correo.`);
   return done(
     due > 0.009
       ? `Cuota registrada. Queda un saldo pendiente de $ ${due.toLocaleString("es-AR")}.`

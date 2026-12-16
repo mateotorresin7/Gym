@@ -1,13 +1,59 @@
 import "server-only";
 
-import { Prisma, type PaymentMethod } from "@prisma/client";
+import { Prisma, type PaymentMethod, type Plan } from "@prisma/client";
 
 import { getGym } from "./gym";
-import { membershipEnd, planIsAvailable } from "./plans";
+import { membershipEnd, membershipStart, planIsAvailable } from "./plans";
 import { prisma } from "./prisma";
 import { memberPromotionContext, promotionInclude, toRule } from "./promotion-service";
 import { checkPromotion } from "./promotions";
 import { addDays, formatDate } from "./utils";
+
+/** Marca de las cuotas cargadas con `paidUntil`: permite corregirlas. */
+const PAID_BEFORE_NOTE = "Ya venía paga del sistema anterior";
+
+/**
+ * Cuota que el alumno ya tenía paga antes de usar el sistema: se guarda con su
+ * vencimiento, sin pago ni deuda. Si la última que tiene es otra de estas, la
+ * reemplaza: así se corrige una fecha mal cargada.
+ */
+async function loadPaidMembership(
+  gymId: string,
+  memberId: string,
+  plan: Plan,
+  endDate: Date,
+  disciplineId: string | null,
+  disciplineIds: string[],
+) {
+  if (Math.abs(endDate.getTime() - Date.now()) > 2 * 365 * 86_400_000)
+    throw new Error("Revisá el año del vencimiento.");
+
+  const latest = await prisma.membership.findFirst({
+    where: { memberId, gymId, status: { not: "CANCELLED" } },
+    orderBy: { endDate: "desc" },
+    include: { _count: { select: { payments: true } } },
+  });
+  const isPaidBefore =
+    latest && latest.notes === PAID_BEFORE_NOTE && !latest.trackBalance && !latest._count.payments;
+  if (latest && !isPaidBefore)
+    throw new Error(
+      `Ya tiene una cuota registrada en el sistema (vence el ${formatDate(latest.endDate)}). Esta opción es sólo para la que traía de antes.`,
+    );
+
+  const data = {
+    planId: plan.id,
+    disciplineId,
+    startDate: membershipStart(plan, endDate),
+    endDate,
+    price: plan.price,
+    trackBalance: false,
+    notes: PAID_BEFORE_NOTE,
+  };
+  const ids = disciplineIds.map((id) => ({ id }));
+  return latest
+    ? prisma.membership.update({ where: { id: latest.id }, data: { ...data, disciplines: { set: ids } } })
+    : prisma.membership.create({ data: { ...data, gymId, memberId, disciplines: { connect: ids } } });
+}
 
 /**
  * Crea una membresía y (opcionalmente) su pago.
@@ -33,6 +79,8 @@ export async function assignMembership(input: {
   note?: string | null;
   discountAmount?: number | null;
   discountReason?: string | null;
+  /** Ya venía paga de antes: vence en esta fecha, sin pago, deuda ni promoción. */
+  paidUntil?: Date | null;
   /** Promoción del catálogo: se valida acá y define el descuento. */
   promotionId?: string | null;
   /** Para usos sin sesión (webhook de pago); si falta, el del request. */
@@ -74,6 +122,14 @@ export async function assignMembership(input: {
   }
 
   const groupIds = [...new Set(input.groupMemberIds ?? [])].filter((id) => id !== input.memberId);
+  if (input.paidUntil) {
+    if (groupIds.length)
+      throw new Error("Cargá la cuota de cada integrante del grupo desde su propia ficha.");
+    const membership = await loadPaidMembership(
+      gym.id, input.memberId, plan, input.paidUntil, disciplineId, disciplineIds,
+    );
+    return { membership, payment: null, plan, groupSize: 1 };
+  }
   if (groupIds.length > plan.maxMembers - 1)
     throw new Error(`Este plan cubre hasta ${plan.maxMembers} personas.`);
   if (groupIds.length) {

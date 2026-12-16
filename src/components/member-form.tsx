@@ -6,6 +6,7 @@ import { createMemberAction, updateMemberAction } from "@/lib/actions/members";
 import { idle } from "@/lib/actions/types";
 import { GUARDIAN_RELATIONSHIPS, REFERRAL_OPTIONS } from "@/lib/referral";
 import { ageFrom, isMinor, toDateInput } from "@/lib/utils";
+import { keepValues } from "./keep-values";
 import { PhotoPicker } from "./photo-picker";
 import type { PromotionRule } from "@/lib/promotions";
 import { PlanFields, type PlanOption, type PlanSelection } from "./plan-fields";
@@ -73,7 +74,7 @@ export function MemberForm({
   staff?: PersonOption[];
 }) {
   const editing = Boolean(member?.id);
-  const [state, action] = useActionState(
+  const [state, action, pending] = useActionState(
     editing ? updateMemberAction : createMemberAction,
     idle,
   );
@@ -89,7 +90,7 @@ export function MemberForm({
   const guardianPending = editing && !(member?.guardianName && member?.guardianPhone);
 
   return (
-    <form action={action} className="space-y-5">
+    <form onSubmit={keepValues(action)} className="space-y-5">
       {member?.id && <input type="hidden" name="id" value={member.id} />}
       {leadId && <input type="hidden" name="leadId" value={leadId} />}
 
@@ -313,8 +314,8 @@ export function MemberForm({
       {state.ok && state.message && <Alert tone="success">{state.message}</Alert>}
 
       <div className="flex justify-end gap-2">
-        <SubmitButton size="lg">
-          {editing ? "Guardar cambios" : "Dar de alta"}
+        <SubmitButton size="lg" disabled={pending}>
+          {pending ? "Guardando…" : editing ? "Guardar cambios" : "Dar de alta"}
         </SubmitButton>
       </div>
     </form>

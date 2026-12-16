@@ -255,6 +255,8 @@ export async function runImportAction(
               : addDays(endDate, -plan.durationDays),
             endDate,
             price: plan.price,
+            // No se sabe si se cobró: no lleva deuda (ver Membership.trackBalance).
+            trackBalance: false,
             status: "ACTIVE",
             notes: "Importado desde planilla",
           },

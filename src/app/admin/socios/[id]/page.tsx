@@ -408,6 +408,7 @@ export default async function MemberDetailPage({
                 members={members}
                 promotions={promotions}
                 promotionBase={promotionBase}
+                canLoadPaid={isManager}
               />
             )}
           </Card>

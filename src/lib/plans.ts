@@ -24,6 +24,11 @@ export function membershipEnd(plan: PlanDuration, start: Date): Date {
   return plan.durationMonths ? addMonths(start, plan.durationMonths) : addDays(start, plan.durationDays);
 }
 
+/** Inicio de una cuota de la que sólo se sabe cuándo vence. */
+export function membershipStart(plan: PlanDuration, end: Date): Date {
+  return plan.durationMonths ? addMonths(end, -plan.durationMonths) : addDays(end, -plan.durationDays);
+}
+
 type PlanAvailability = {
   active: boolean;
   availableFrom: Date | null;

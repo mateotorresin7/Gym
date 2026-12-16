@@ -6,6 +6,7 @@ import { addChargeAction, registerPaymentAction, renewMembershipAction } from "@
 import { idle } from "@/lib/actions/types";
 import { toDateInput } from "@/lib/utils";
 import type { PromotionRule } from "@/lib/promotions";
+import { keepValues } from "./keep-values";
 import { PlanFields, type PlanOption, type PlanSelection } from "./plan-fields";
 import { PromotionPicker, type PromotionBaseContext } from "./promotion-picker";
 import { SubmitButton } from "./submit-button";
@@ -26,6 +27,7 @@ export function RenewForm({
   members,
   promotions = [],
   promotionBase,
+  canLoadPaid = false,
 }: {
   memberId: string;
   plans: PlanOption[];
@@ -33,14 +35,41 @@ export function RenewForm({
   members: { id: string; label: string }[];
   promotions?: PromotionRule[];
   promotionBase?: PromotionBaseContext;
+  /** Muestra "ya venía paga" (dueño y recepción). */
+  canLoadPaid?: boolean;
 }) {
-  const [state, action] = useActionState(renewMembershipAction, idle);
+  const [state, action, pending] = useActionState(renewMembershipAction, idle);
+  const [paidBefore, setPaidBefore] = useState(false);
   const [selection, setSelection] = useState<PlanSelection>({ planId: plans[0]?.id ?? "", groupSize: 1 });
   const [promotionId, setPromotionId] = useState("");
 
+  // Si salió bien, el formulario arranca de cero; con un error conserva todo.
+  const [formKey, setFormKey] = useState(0);
+  const [lastState, setLastState] = useState(state);
+  if (state !== lastState) {
+    setLastState(state);
+    if (state.ok) {
+      setFormKey((k) => k + 1);
+      setPaidBefore(false);
+      setPromotionId("");
+    }
+  }
+
   return (
-    <form action={action} className="space-y-4 p-5">
+    <form key={formKey} onSubmit={keepValues(action)} className="space-y-4 p-5">
       <input type="hidden" name="memberId" value={memberId} />
+
+      {canLoadPaid && (
+        <Checkbox
+          name="paidBefore"
+          label="Cuota que ya venía paga (de antes de usar el sistema)"
+          checked={paidBefore}
+          onChange={(e) => {
+            setPaidBefore(e.target.checked);
+            setPromotionId("");
+          }}
+        />
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <PlanFields
@@ -50,7 +79,7 @@ export function RenewForm({
           excludeMemberId={memberId}
           onChange={setSelection}
         />
-        {promotionBase && (
+        {promotionBase && !paidBefore && (
           <PromotionPicker
             rules={promotions}
             base={promotionBase}
@@ -62,60 +91,74 @@ export function RenewForm({
         )}
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Inicio" hint="Si la cuota actual sigue vigente, arranca al vencer.">
-          <Input name="startDate" type="date" defaultValue={toDateInput(new Date())} />
-        </Field>
-        <Field label="Precio de la cuota" hint="Vacío = precio de lista.">
-          <Input name="amount" inputMode="decimal" placeholder="Precio del plan" />
-        </Field>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Cobrado ahora" hint="Vacío = el total. Si paga menos, el resto queda como deuda.">
-          <Input name="paidAmount" inputMode="decimal" placeholder="Total" />
-        </Field>
-        <Field label="Medio de pago">
-          <Select name="method" defaultValue="CASH">
-            {METHODS.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </Select>
-        </Field>
-      </div>
-
-      <Field label="Notas">
-        <Input name="notes" placeholder="Observaciones de la renovación." />
-      </Field>
-
-      {promotionId ? (
-        <p className="text-xs text-ink-400">
-          Con una promoción elegida no se carga descuento manual.
-        </p>
-      ) : (
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Descuento manual" hint="Excepción autorizada: se resta del precio de lista.">
-            <Input name="discountAmount" inputMode="decimal" placeholder="0" />
+      {paidBefore ? (
+        <>
+          <Field label="Vence el *" hint="Si te equivocás, cargala de nuevo: reemplaza a la anterior.">
+            <Input name="endDate" type="date" required />
           </Field>
-          <Field label="Motivo del descuento">
-            <Input name="discountReason" placeholder="Beca, acuerdo especial…" />
+          <p className="text-xs text-ink-400">
+            No suma a la caja, no queda como deuda y no le manda correo al alumno. Los avisos de
+            vencimiento sí le van a llegar cuando corresponda.
+          </p>
+        </>
+      ) : (
+        <>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Inicio" hint="Si la cuota actual sigue vigente, arranca al vencer.">
+            <Input name="startDate" type="date" defaultValue={toDateInput(new Date())} />
+          </Field>
+          <Field label="Precio de la cuota" hint="Vacío = precio de lista.">
+            <Input name="amount" inputMode="decimal" placeholder="Precio del plan" />
           </Field>
         </div>
-      )}
 
-      <Checkbox
-        name="registerPayment"
-        label="Registrar el pago (destildado: queda toda como deuda)"
-        defaultChecked
-      />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Cobrado ahora" hint="Vacío = el total. Si paga menos, el resto queda como deuda.">
+            <Input name="paidAmount" inputMode="decimal" placeholder="Total" />
+          </Field>
+          <Field label="Medio de pago">
+            <Select name="method" defaultValue="CASH">
+              {METHODS.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+
+        <Field label="Notas">
+          <Input name="notes" placeholder="Observaciones de la renovación." />
+        </Field>
+
+        {promotionId ? (
+          <p className="text-xs text-ink-400">
+            Con una promoción elegida no se carga descuento manual.
+          </p>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Descuento manual" hint="Excepción autorizada: se resta del precio de lista.">
+              <Input name="discountAmount" inputMode="decimal" placeholder="0" />
+            </Field>
+            <Field label="Motivo del descuento">
+              <Input name="discountReason" placeholder="Beca, acuerdo especial…" />
+            </Field>
+          </div>
+        )}
+
+        <Checkbox
+          name="registerPayment"
+          label="Registrar el pago (destildado: queda toda como deuda)"
+          defaultChecked
+        />
+        </>
+      )}
 
       {state.error && <Alert tone="error">{state.error}</Alert>}
       {state.ok && state.message && <Alert tone="success">{state.message}</Alert>}
 
-      <SubmitButton className="w-full" pendingLabel="Registrando…">
-        Registrar cuota
+      <SubmitButton className="w-full" disabled={pending}>
+        {pending ? "Registrando…" : paidBefore ? "Cargar cuota ya paga" : "Registrar cuota"}
       </SubmitButton>
     </form>
   );
