@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useActionState, useEffect, useRef, useState } from "react";
 
 import { checkInAction, checkInByQrAction, type CheckInResult } from "@/lib/actions/attendance";
-import { cn, dueLabel, formatDate } from "@/lib/utils";
+import { cn, dueLabel, formatDate, formatMoney } from "@/lib/utils";
 
 /** Segundos que queda en pantalla el resultado antes de volver a escanear. */
 const RESULT_SECONDS = 8;
@@ -276,11 +276,11 @@ function DniPanel({
 type Light = "green" | "yellow" | "red";
 
 /**
- * Semáforo de la cuota: verde = al día, amarillo = vence en 7 días o menos,
- * rojo = vencida, suspendida o DNI/QR no reconocido.
+ * Semáforo de la cuota: verde = al día, amarillo = vence en 7 días o menos o
+ * tiene un saldo pendiente, rojo = vencida, suspendida o DNI/QR no reconocido.
  */
 function lightOf(result: NonNullable<CheckInResult>): Light {
-  if (result.status === "ACTIVE") return "green";
+  if (result.status === "ACTIVE") return result.debt ? "yellow" : "green";
   if (result.status === "EXPIRING") return "yellow";
   return "red";
 }
@@ -339,6 +339,14 @@ function ResultCard({
 
       {result.planLabel && <p className="mt-3 text-xs text-ink-400">{result.planLabel}</p>}
       {result.className && <p className="mt-1 text-xs text-ink-400">Clase: {result.className}</p>}
+
+      {result.debt && (
+        <p className="mt-4">
+          <span className="inline-block rounded-full bg-rose-500 px-4 py-1.5 text-base font-black text-white uppercase">
+            Debe {formatMoney(result.debt)}
+          </span>
+        </p>
+      )}
 
       {hasDue && (
         <div className="mt-4 space-y-2">

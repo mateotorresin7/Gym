@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { requireUser, STAFF_ROLES } from "../auth";
+import { memberDebt } from "../debt";
 import { getGym } from "../gym";
 import { prisma } from "../prisma";
 import { checkInMessage, memberStatus, type MemberStatus } from "../membership";
@@ -28,6 +29,8 @@ export type CheckInResult = {
   endDate?: string;
   /** Días que faltan para el vencimiento (negativo = días de atraso). */
   daysLeft?: number;
+  /** Saldo pendiente (cuotas y cargos). Sin valor = no debe nada. */
+  debt?: number;
   className?: string;
   /** Marca de tiempo para que el kiosco reinicie el cartel en cada intento. */
   at?: number;
@@ -77,6 +80,7 @@ async function checkIn(
   const status = memberStatus(member, current);
   const label = membershipLabel(current);
   const daysLeft = current ? calendarDaysUntil(current.endDate) : undefined;
+  const debt = (await memberDebt(gym.id, member.id)).total || undefined;
   const photoUrl = member.photo
     ? `data:${member.photo.mime};base64,${Buffer.from(member.photo.data).toString("base64")}`
     : member.photoUrl;
@@ -95,6 +99,7 @@ async function checkIn(
       planLabel: label ?? undefined,
       endDate: current ? current.endDate.toISOString() : undefined,
       daysLeft,
+      debt,
       at: Date.now(),
     };
   }
@@ -155,12 +160,15 @@ async function checkIn(
         ? "Asistencia registrada. Tu cuota está vencida: pasá por recepción."
         : status === "EXPIRING"
           ? "Asistencia registrada. Tu cuota está por vencer: renovala en recepción."
-          : "Asistencia registrada. ¡A entrenar!",
+          : debt
+            ? "Asistencia registrada. Tenés un saldo pendiente: pasá por recepción."
+            : "Asistencia registrada. ¡A entrenar!",
     memberName: `${member.firstName} ${member.lastName}`,
     photoUrl,
     planLabel: label ?? undefined,
     endDate: current ? current.endDate.toISOString() : undefined,
     daysLeft,
+    debt,
     className: booking?.session.gymClass.name,
     at: Date.now(),
   };

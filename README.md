@@ -126,7 +126,8 @@ Abrí http://localhost:3000.
   misma vigencia (precio 0) y un `groupId` común.
 - **Kiosco.** Semáforo: verde = al día, amarillo = vence en 7 días o menos
   (`EXPIRING_SOON_DAYS`), rojo = vencida (con los días de atraso). Muestra fecha
-  exacta y días restantes, y vuelve a escanear solo a los 8 segundos.
+  exacta y días restantes, y vuelve a escanear solo a los 8 segundos. Si el
+  alumno tiene un saldo pendiente lo muestra («Debe $ 60.000») y nunca sale en verde.
 
 - **Deuda.** Cada cuota lleva saldo: precio menos los pagos asociados. Se puede
   cobrar menos que el total (o nada) al renovar, y registrar pagos a cuenta
