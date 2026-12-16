@@ -55,6 +55,37 @@ async function loadPaidMembership(
     : prisma.membership.create({ data: { ...data, gymId, memberId, disciplines: { connect: ids } } });
 }
 
+/** Valida las disciplinas elegidas para un plan según su tipo. */
+export async function resolveDisciplines(
+  db: Prisma.TransactionClient,
+  gymId: string,
+  plan: Plan & { disciplines: { id: string }[] },
+  input: { disciplineId?: string | null; disciplineIds?: string[] },
+): Promise<{ disciplineId: string | null; disciplineIds: string[] }> {
+  if (plan.kind === "FREE_PASS") return { disciplineId: null, disciplineIds: [] };
+
+  // Disciplinas válidas: las del plan o, si no tiene, todas las activas.
+  const allowedIds = plan.disciplines.length
+    ? plan.disciplines.map((d) => d.id)
+    : (
+        await db.discipline.findMany({ where: { gymId, active: true }, select: { id: true } })
+      ).map((d) => d.id);
+
+  if (plan.kind === "SINGLE_DISCIPLINE") {
+    if (!input.disciplineId) throw new Error("Este plan requiere elegir una disciplina.");
+    if (!allowedIds.includes(input.disciplineId))
+      throw new Error("La disciplina elegida no está incluida en este plan.");
+    return { disciplineId: input.disciplineId, disciplineIds: [] };
+  }
+
+  const count = plan.disciplineCount ?? 2;
+  const disciplineIds = [...new Set(input.disciplineIds ?? [])];
+  if (disciplineIds.length !== count) throw new Error(`Este plan requiere elegir ${count} disciplinas.`);
+  if (disciplineIds.some((id) => !allowedIds.includes(id)))
+    throw new Error("Alguna de las disciplinas elegidas no está incluida en este plan.");
+  return { disciplineId: null, disciplineIds };
+}
+
 /**
  * Crea una membresía y (opcionalmente) su pago.
  * Si la cuota vigente todavía no venció, la nueva arranca al día siguiente
@@ -78,6 +109,8 @@ export async function assignMembership(input: {
   userId: string | null;
   note?: string | null;
   discountAmount?: number | null;
+  /** Alternativa a discountAmount: porcentaje del precio (100 = gratis). */
+  discountPercent?: number | null;
   discountReason?: string | null;
   /** Ya venía paga de antes: vence en esta fecha, sin pago, deuda ni promoción. */
   paidUntil?: Date | null;
@@ -95,31 +128,7 @@ export async function assignMembership(input: {
   if (!planIsAvailable(plan))
     throw new Error("Ese plan no está disponible para la venta en esta fecha.");
 
-  // Disciplinas válidas: las del plan o, si no tiene, todas las activas.
-  const allowedIds = plan.disciplines.length
-    ? plan.disciplines.map((d) => d.id)
-    : (
-        await prisma.discipline.findMany({
-          where: { gymId: gym.id, active: true },
-          select: { id: true },
-        })
-      ).map((d) => d.id);
-
-  let disciplineId: string | null = null;
-  let disciplineIds: string[] = [];
-  if (plan.kind === "SINGLE_DISCIPLINE") {
-    if (!input.disciplineId) throw new Error("Este plan requiere elegir una disciplina.");
-    if (!allowedIds.includes(input.disciplineId))
-      throw new Error("La disciplina elegida no está incluida en este plan.");
-    disciplineId = input.disciplineId;
-  } else if (plan.kind === "MULTI_DISCIPLINE") {
-    const count = plan.disciplineCount ?? 2;
-    disciplineIds = [...new Set(input.disciplineIds ?? [])];
-    if (disciplineIds.length !== count)
-      throw new Error(`Este plan requiere elegir ${count} disciplinas.`);
-    if (disciplineIds.some((id) => !allowedIds.includes(id)))
-      throw new Error("Alguna de las disciplinas elegidas no está incluida en este plan.");
-  }
+  const { disciplineId, disciplineIds } = await resolveDisciplines(prisma, gym.id, plan, input);
 
   const groupIds = [...new Set(input.groupMemberIds ?? [])].filter((id) => id !== input.memberId);
   if (input.paidUntil) {
@@ -152,8 +161,10 @@ export async function assignMembership(input: {
     current && current.endDate > input.startDate ? addDays(current.endDate, 1) : input.startDate;
   const end = membershipEnd(plan, start);
   const listPrice = input.amount > 0 ? input.amount : Number(plan.price);
-  let discountAmount =
-    input.discountAmount && input.discountAmount > 0 ? input.discountAmount : null;
+  const manualDiscount = input.discountPercent
+    ? Math.round(listPrice * Math.min(input.discountPercent, 100)) / 100
+    : (input.discountAmount ?? 0);
+  let discountAmount = manualDiscount > 0 ? Math.min(manualDiscount, listPrice) : null;
   let discountReason = discountAmount ? (input.discountReason ?? null) : null;
   let promotionId: string | null = null;
   let promotionReferralId: string | null = null;

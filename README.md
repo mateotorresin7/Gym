@@ -137,6 +137,12 @@ Abrí http://localhost:3000.
   **cargo** desde la ficha («Cargar deuda»): suma al saldo hasta que los pagos
   asociados lo cubren, se puede pagar en partes, por link de Mercado Pago, y el
   dueño o administración lo pueden anular.
+- **Modificar una cuota** (dueño y recepción, desde la ficha). Cambiar el plan
+  conserva el vencimiento; se elige si mantiene el precio o toma el del plan
+  nuevo. El descuento (trajo 1 amigo = 50 %, 2 amigos = gratis, otro porcentaje
+  o importe) va sobre una cuota con saldo o, si ya está paga, en la próxima al
+  renovar. **Cancelar deuda** deja de reclamarla sin registrar un pago: no suma a
+  la caja y queda anotado el motivo, la fecha y quién.
 - **Gastos.** Las categorías se renombran, se ocultan (dejan de ofrecerse al
   cargar gastos) o se borran si nunca se usaron. El Resumen avisa al dueño y a
   administración de los gastos pendientes que vencen en los próximos 7 días.

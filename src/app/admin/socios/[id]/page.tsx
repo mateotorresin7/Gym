@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { PaymentLinksPanel, SendQrButton, type LinkView } from "@/components/billing-panel";
 import { MemberForm } from "@/components/member-form";
+import { CancelDebtForm, ChangePlanForm, QuotaDiscountForm } from "@/components/membership-edit-forms";
 import { ChargeForm, PaymentForm, RenewForm } from "@/components/membership-forms";
 import {
   Badge,
@@ -164,6 +165,17 @@ export default async function MemberDetailPage({
     label: `${i.label} (${formatDate(i.startDate)})`,
     due: formatMoney(i.due),
   }));
+  // Cuotas que se pueden modificar: las vigentes o próximas, y las que deben.
+  const quotas = member.memberships
+    .filter((m) => m.status !== "CANCELLED")
+    .map((m) => ({
+      id: m.id,
+      label: `${membershipLabel(m) ?? m.plan.name} · vence ${formatDate(m.endDate)}`,
+      planId: m.planId,
+      disciplineId: m.disciplineId,
+      canChangePlan: m.endDate > new Date() && !m.groupId,
+      canDiscount: m.trackBalance && ((dueMap.get(m.id)?.due ?? 0) > 0 || Boolean(m.discountAmount)),
+    }));
   const linkViews: LinkView[] = links.map((l) => {
     const url = linkUrl(l.token);
     return {
@@ -413,6 +425,36 @@ export default async function MemberDetailPage({
             )}
           </Card>
 
+          {isManager && member.memberships.length > 0 && (
+            <Card>
+              <CardHeader
+                title="Modificar cuota"
+                description="Cambios sobre una cuota ya registrada."
+              />
+              <div className="divide-y divide-ink-800">
+                {quotas.some((q) => q.canChangePlan) && (
+                  <details>
+                    <summary className="cursor-pointer px-5 py-3 text-sm font-semibold text-brand-400">
+                      Cambiar de plan
+                    </summary>
+                    <ChangePlanForm
+                      memberId={member.id}
+                      quotas={quotas.filter((q) => q.canChangePlan)}
+                      plans={plans.map(toPlanOption)}
+                      disciplines={disciplines.map((d) => ({ id: d.id, name: d.name }))}
+                    />
+                  </details>
+                )}
+                <details>
+                  <summary className="cursor-pointer px-5 py-3 text-sm font-semibold text-brand-400">
+                    Aplicar un descuento
+                  </summary>
+                  <QuotaDiscountForm memberId={member.id} quotas={quotas.filter((q) => q.canDiscount)} />
+                </details>
+              </div>
+            </Card>
+          )}
+
           {payMode !== "off" && (
             <Card>
               <CardHeader
@@ -442,6 +484,16 @@ export default async function MemberDetailPage({
             />
             <PaymentForm memberId={member.id} debts={debtOptions} />
           </Card>
+
+          {isManager && debt.total > 0 && (
+            <Card>
+              <CardHeader
+                title="Cancelar deuda"
+                description="Deja de reclamarla sin marcarla como pagada: no suma a la caja."
+              />
+              <CancelDebtForm memberId={member.id} debts={debtOptions} />
+            </Card>
+          )}
 
           <Card>
             <CardHeader
@@ -537,6 +589,7 @@ export default async function MemberDetailPage({
                             </span>
                           )}
                         </MobileMeta>
+                        {m.notes && <p className="mt-1 text-xs text-ink-500">{m.notes}</p>}
                       </MobileItem>
                     );
                   })}
@@ -562,6 +615,9 @@ export default async function MemberDetailPage({
                               {membershipLabel(m)?.replace(`${m.plan.name} — `, "")}
                               {m.groupId ? " · familiar" : ""}
                             </span>
+                            {m.notes && (
+                              <span className="block text-xs font-normal text-ink-500">{m.notes}</span>
+                            )}
                           </Td>
                           <Td className="text-ink-400">{formatDate(m.startDate)}</Td>
                           <Td className="text-ink-400">{formatDate(m.endDate)}</Td>

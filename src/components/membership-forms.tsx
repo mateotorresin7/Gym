@@ -7,6 +7,7 @@ import { idle } from "@/lib/actions/types";
 import { toDateInput } from "@/lib/utils";
 import type { PromotionRule } from "@/lib/promotions";
 import { keepValues } from "./keep-values";
+import { DiscountFields } from "./membership-edit-forms";
 import { PlanFields, type PlanOption, type PlanSelection } from "./plan-fields";
 import { PromotionPicker, type PromotionBaseContext } from "./promotion-picker";
 import { SubmitButton } from "./submit-button";
@@ -137,12 +138,7 @@ export function RenewForm({
           </p>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Descuento manual" hint="Excepción autorizada: se resta del precio de lista.">
-              <Input name="discountAmount" inputMode="decimal" placeholder="0" />
-            </Field>
-            <Field label="Motivo del descuento">
-              <Input name="discountReason" placeholder="Beca, acuerdo especial…" />
-            </Field>
+            <DiscountFields />
           </div>
         )}
 

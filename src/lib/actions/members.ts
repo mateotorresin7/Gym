@@ -3,15 +3,16 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
-import type { PaymentMethod, ReferralSource } from "@prisma/client";
+import { Prisma, type PaymentMethod, type ReferralSource } from "@prisma/client";
 
 import { MANAGER_ROLES, requireUser, STAFF_ROLES } from "../auth";
 import { getGym } from "../gym";
 import { prisma } from "../prisma";
+import { cancelDebt, changeMembershipPlan, setMembershipDiscount, type Discount } from "../membership-edit";
 import { assignMembership } from "../membership-service";
 import { notifyPayment, notifyWelcome, sendQrCard } from "../notifications";
 import { REFERRAL_LABEL } from "../referral";
-import { formatDate, isMinor, normalizeDni } from "../utils";
+import { formatDate, formatMoney, isMinor, normalizeDni } from "../utils";
 import { parseDebtRef } from "../debt";
 import { bool, date, done, fail, num, optStr, str, type ActionState } from "./types";
 
@@ -298,6 +299,107 @@ function planInputs(form: FormData) {
   };
 }
 
+const FRIEND_DISCOUNT: Record<string, { percent: number; label: string }> = {
+  FRIEND_1: { percent: 50, label: "Trajo 1 amigo" },
+  FRIEND_2: { percent: 100, label: "Trajo 2 amigos" },
+};
+
+/** Descuento elegido en el formulario (ver DiscountFields). */
+function discountInput(form: FormData): Discount {
+  const kind = str(form, "discountKind");
+  const reason = optStr(form, "discountReason");
+  const friend = FRIEND_DISCOUNT[kind];
+  if (friend)
+    return { percent: friend.percent, amount: 0, reason: reason ? `${friend.label}: ${reason}` : friend.label };
+  if (kind !== "PERCENT" && kind !== "AMOUNT") return { percent: 0, amount: 0, reason: null };
+  const value = num(form, "discountValue");
+  if (value <= 0) throw new Error("Indicá de cuánto es el descuento.");
+  if (kind === "PERCENT" && value > 100) throw new Error("El porcentaje tiene que estar entre 1 y 100.");
+  return kind === "PERCENT"
+    ? { percent: value, amount: 0, reason }
+    : { percent: 0, amount: value, reason };
+}
+
+function revalidateMoney() {
+  revalidatePath("/admin/socios", "layout");
+  revalidatePath("/admin/pagos");
+  revalidatePath("/admin");
+}
+
+const errorText = (e: unknown, fallback: string) =>
+  e instanceof Prisma.PrismaClientKnownRequestError || !(e instanceof Error) ? fallback : e.message;
+
+/** Cambia el plan de una cuota vigente sin tocar su vencimiento. */
+export async function changePlanAction(_prev: ActionState, form: FormData): Promise<ActionState> {
+  await requireUser(MANAGER_ROLES);
+  const gym = await getGym();
+  try {
+    const r = await prisma.$transaction((tx) =>
+      changeMembershipPlan(tx, {
+        gymId: gym.id,
+        memberId: str(form, "memberId"),
+        membershipId: str(form, "membershipId"),
+        planId: str(form, "planId"),
+        disciplineId: optStr(form, "disciplineId"),
+        disciplineIds: form.getAll("disciplineIds").map(String),
+        useNewPrice: str(form, "priceMode") === "plan",
+      }),
+    );
+    revalidateMoney();
+    return done(
+      `Listo: pasó a ${r.planName}, con el mismo vencimiento (${formatDate(r.endDate)}).` +
+        (r.due > 0 ? ` Debe ${formatMoney(r.due)} de esta cuota.` : "") +
+        (r.untracked
+          ? " Esta cuota ya venía paga, así que no se generó deuda: si hay una diferencia, agregala en «Cargar deuda»."
+          : ""),
+    );
+  } catch (e) {
+    return fail(errorText(e, "No se pudo cambiar el plan."));
+  }
+}
+
+/** Pone, cambia o quita el descuento de una cuota ya registrada. */
+export async function discountMembershipAction(_prev: ActionState, form: FormData): Promise<ActionState> {
+  await requireUser(MANAGER_ROLES);
+  const gym = await getGym();
+  try {
+    const discount = discountInput(form);
+    const r = await prisma.$transaction((tx) =>
+      setMembershipDiscount(tx, {
+        gymId: gym.id,
+        memberId: str(form, "memberId"),
+        membershipId: str(form, "membershipId"),
+        discount,
+      }),
+    );
+    revalidateMoney();
+    const head = r.off > 0 ? `Descuento de ${formatMoney(r.off)} aplicado.` : "La cuota quedó sin descuento.";
+    return done(`${head} Vale ${formatMoney(r.price)}${r.due > 0 ? ` y debe ${formatMoney(r.due)}` : " y no debe nada"}.`);
+  } catch (e) {
+    return fail(errorText(e, "No se pudo guardar el descuento."));
+  }
+}
+
+/** Cancela una deuda sin registrarla como pagada: no suma a la caja. */
+export async function cancelDebtAction(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const user = await requireUser(MANAGER_ROLES);
+  const gym = await getGym();
+  const target = parseDebtRef(optStr(form, "debtRef"));
+  const reason = str(form, "reason").slice(0, 200);
+  if (!target) return fail("Elegí la deuda.");
+  if (!reason) return fail("Escribí el motivo.");
+  if (!bool(form, "confirm")) return fail("Confirmá tildando la casilla.");
+  try {
+    const due = await prisma.$transaction((tx) =>
+      cancelDebt(tx, { gymId: gym.id, memberId: str(form, "memberId"), target, reason, by: user.name }),
+    );
+    revalidateMoney();
+    return done(`Deuda de ${formatMoney(due)} cancelada. No sumó a la caja.`);
+  } catch (e) {
+    return fail(errorText(e, "No se pudo cancelar la deuda."));
+  }
+}
+
 export async function renewMembershipAction(
   _prev: ActionState,
   form: FormData,
@@ -322,6 +424,7 @@ export async function renewMembershipAction(
   let paymentId: string | null = null;
   let due = 0;
   try {
+    const discount = discountInput(form);
     const res = await assignMembership({
       memberId,
       ...planInputs(form),
@@ -333,8 +436,9 @@ export async function renewMembershipAction(
       userId: user.id,
       paidUntil,
       note: optStr(form, "notes"),
-      discountAmount: num(form, "discountAmount"),
-      discountReason: optStr(form, "discountReason"),
+      discountAmount: discount.amount,
+      discountPercent: discount.percent,
+      discountReason: discount.reason,
       promotionId: optStr(form, "promotionId"),
     });
     paymentId = res.payment?.id ?? null;

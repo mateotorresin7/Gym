@@ -34,6 +34,8 @@ export function PlanFields({
   members = [],
   excludeMemberId,
   optional = false,
+  initialPlanId,
+  initialDisciplineId,
   onChange,
 }: {
   plans: PlanOption[];
@@ -42,10 +44,15 @@ export function PlanFields({
   /** El propio alumno, que no puede figurar como integrante de su grupo. */
   excludeMemberId?: string;
   optional?: boolean;
+  /** Plan y disciplina de partida (al cambiar el plan de una cuota). */
+  initialPlanId?: string;
+  initialDisciplineId?: string | null;
   /** Avisa el plan elegido y el tamaño del grupo (para sugerir promociones). */
   onChange?: (selection: PlanSelection) => void;
 }) {
-  const [planId, setPlanId] = useState(optional ? "" : (plans[0]?.id ?? ""));
+  const [planId, setPlanId] = useState(
+    plans.find((p) => p.id === initialPlanId)?.id ?? (optional ? "" : (plans[0]?.id ?? "")),
+  );
   const [groupExtra, setGroupExtra] = useState(0);
   const plan = plans.find((p) => p.id === planId);
 
@@ -93,7 +100,12 @@ export function PlanFields({
 
       {plan?.kind === "SINGLE_DISCIPLINE" && (
         <Field label="Disciplina *" hint="El plan individual entrena una sola disciplina." className="sm:col-span-2">
-          <Select name="disciplineId" required defaultValue="" key={`single-${plan.id}`}>
+          <Select
+            name="disciplineId"
+            required
+            defaultValue={(plan.id === initialPlanId && initialDisciplineId) || ""}
+            key={`single-${plan.id}`}
+          >
             <option value="" disabled>
               Elegí una disciplina
             </option>
