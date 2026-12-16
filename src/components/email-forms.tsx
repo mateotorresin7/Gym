@@ -257,7 +257,7 @@ export function QrToAllForm({
   const [audience, setAudience] = useState("ALL");
   const [count, setCount] = useState<number | null>(null);
   const [intro, setIntro] = useState(
-    "Desde hoy usamos un sistema nuevo para registrar la asistencia a las clases.",
+    "Queremos contarte que, a partir de hoy, {{academia}} cuenta con un nuevo sistema para registrar la asistencia a las clases.",
   );
   const [preview, setPreview] = useState(false);
 

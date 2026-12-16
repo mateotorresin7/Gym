@@ -127,11 +127,17 @@ Este correo es un aviso de pago, no una factura.`,
     subject: "Tu carnet de {{academia}}",
     body: `Hola {{nombre}}:
 
-Este es tu carnet QR. Mostralo en el kiosco de la entrada para registrar tu asistencia:
+Te enviamos tu carnet digital, con un código QR personal. Al llegar a cada clase, mostralo en la pantalla de recepción para registrar tu asistencia:
 
 {{qr}}
 
-Guardalo en el celular o imprimilo. Es personal y no cambia.`,
+Te recomendamos guardarlo en el celular para tenerlo siempre a mano. El código es personal e intransferible, y no cambia.
+
+Ante cualquier consulta, podés responder este correo o acercarte a recepción.
+
+Gracias por ser parte de {{academia}}.
+
+¡Oss!`,
   },
   {
     kind: "PAYMENT_LINK",
