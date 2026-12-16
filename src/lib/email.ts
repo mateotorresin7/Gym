@@ -439,6 +439,16 @@ async function deliver(mail: OutgoingMail): Promise<string | null> {
 }
 
 /**
+ * Pausa entre correos de un envío múltiple. Muchos correos casi iguales en
+ * pocos segundos desde una cuenta de Gmail pueden terminar descartados sin
+ * rebote. Resend está hecho para eso: no hace falta esperar.
+ */
+export async function pauseBetweenEmails(ms: number) {
+  if (emailMode() !== "live" || emailProvider() === "resend") return;
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
  * Registra y envía un correo. Si `dedupeKey` ya se usó, no se manda de nuevo
  * (el registro se crea antes de enviar, así dos procesos a la vez no duplican).
  */

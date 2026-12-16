@@ -275,11 +275,18 @@ export function QrToAllForm({
       <div className="grid gap-4 sm:grid-cols-2">
         <Field
           label="Para"
-          hint={count === null ? "Contando…" : `${count} alumno${count === 1 ? "" : "s"} con email que todavía no lo recibi${count === 1 ? "ó" : "eron"}.`}
+          hint={
+            count === null
+              ? "Contando…"
+              : audience === "RESEND"
+                ? `${count} pendiente${count === 1 ? "" : "s"}: cuota al día, sin usar el QR y sin otro envío en las últimas 12 horas.`
+                : `${count} alumno${count === 1 ? "" : "s"} con email a quien${count === 1 ? "" : "es"} nunca se le${count === 1 ? "" : "s"} mandó.`
+          }
         >
           <Select name="audience" value={audience} onChange={(e) => setAudience(e.target.value)}>
             <option value="ALL">Todos los alumnos (también suspendidos e inactivos)</option>
             <option value="ACTIVE">Sólo con la cuota al día</option>
+            <option value="RESEND">Reenviar a quienes todavía no usaron su QR</option>
           </Select>
         </Field>
         <Field label="Mensaje de presentación" hint="Va después del saludo. Se puede dejar vacío.">
@@ -288,7 +295,7 @@ export function QrToAllForm({
       </div>
       {preview && <EmailPreview subject={template.subject} body={withIntro(template.body, intro)} gymName={gymName} />}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Checkbox name="confirm" label={`Confirmo el envío${count ? ` a ${count} alumnos` : ""}`} />
+        <Checkbox name="confirm" label="Confirmo el envío de la próxima tanda" />
         <div className="flex gap-2">
           <Button type="button" variant="secondary" size="sm" onClick={() => setPreview((p) => !p)}>
             {preview ? "Ocultar vista previa" : "Vista previa"}

@@ -219,7 +219,7 @@ export default async function CorreosPage({
         <Card>
           <CardHeader
             title="Enviar el carnet QR a todos"
-            description="Cada alumno recibe su propio QR. Si se repite, sale sólo a quienes todavía no lo recibieron."
+            description="Cada alumno recibe su propio QR. Por Gmail salen despacio y hasta 20 por hora, para que no los tome como spam."
           />
           <QrToAllForm template={{ subject: qrTemplate.subject, body: qrTemplate.body }} gymName={gym.name} />
         </Card>

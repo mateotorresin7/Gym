@@ -8,7 +8,7 @@ import { runEmailAutomations } from "../email-automations";
 import { EVENT_KINDS, emailMode, emailProvider, gymVars, sendBulk, sendEmail, appUrl } from "../email";
 import { renderHtml, renderText, SAMPLE_VARS } from "../email-render";
 import { getGym } from "../gym";
-import { membersWithoutQrEmail, sendPendingQrCards, type QrAudience } from "../notifications";
+import { membersWithoutQrEmail, QR_PER_HOUR, sendPendingQrCards, type QrAudience } from "../notifications";
 import { prisma } from "../prisma";
 import { bool, done, fail, num, str, type ActionState } from "./types";
 
@@ -207,7 +207,8 @@ export async function sendPromotionAction(
   );
 }
 
-const qrAudience = (value: string): QrAudience => (value === "ACTIVE" ? "ACTIVE" : "ALL");
+const qrAudience = (value: string): QrAudience =>
+  value === "ACTIVE" || value === "RESEND" ? value : "ALL";
 
 /** Cuántos alumnos con email todavía no recibieron su carnet. */
 export async function countPendingQr(audience: string) {
@@ -216,7 +217,7 @@ export async function countPendingQr(audience: string) {
   return (await membersWithoutQrEmail(gym.id, qrAudience(audience))).length;
 }
 
-/** Manda el carnet QR a todos los que todavía no lo recibieron. */
+/** Manda el carnet QR a los que les falta, en tandas chicas. */
 export async function sendQrToAllAction(_prev: ActionState, form: FormData): Promise<ActionState> {
   const user = await requireUser(MANAGER_ROLES);
   const gym = await getGym();
@@ -232,9 +233,12 @@ export async function sendQrToAllAction(_prev: ActionState, form: FormData): Pro
   if (r.simulated) return done(`${r.simulated} carnets registrados en modo prueba (no salieron).`);
   const rest = [
     r.failed && `${r.failed} con error (mirá el registro)`,
-    r.remaining && `faltan ${r.remaining}: volvé a tocar el botón para seguir`,
+    r.remaining &&
+      (r.hourlyLimit
+        ? `faltan ${r.remaining}: salen hasta ${QR_PER_HOUR} por hora, seguí dentro de una hora`
+        : `faltan ${r.remaining}: volvé a tocar el botón para seguir`),
   ].filter(Boolean);
-  if (!r.sent) return rest.length ? fail(`No se envió ninguno: ${rest.join("; ")}.`) : done("Ya lo recibieron todos.");
+  if (!r.sent) return rest.length ? fail(`No se envió ninguno: ${rest.join("; ")}.`) : done("No queda nadie pendiente en ese grupo.");
   return done(`Carnet enviado a ${r.sent} alumnos${rest.length ? `; ${rest.join("; ")}` : ""}.`);
 }
 

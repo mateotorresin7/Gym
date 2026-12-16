@@ -1,6 +1,6 @@
 import "server-only";
 
-import { ensureEmailTemplates, recipientOf, sendTemplate, type SendResult } from "./email";
+import { ensureEmailTemplates, pauseBetweenEmails, recipientOf, sendTemplate, type SendResult } from "./email";
 import type { Gym } from "./gym";
 import { runLeadFollowups } from "./leads";
 import { renewalLinkForReminder, linkUrl } from "./payment-links";
@@ -18,6 +18,13 @@ import { calendarDaysUntil, formatDate, formatMoney, toDateInput, toNumber } fro
  */
 const CATCH_UP_DAYS = 2;
 
+/**
+ * Pausa entre avisos. Pasado PACED_MS el resto sale sin esperar: es preferible
+ * a que la función corte a los 300 s y queden avisos sin mandar.
+ */
+const PAUSE_MS = 4_000;
+const PACED_MS = 180_000;
+
 export type RunSummary = {
   sent: number;
   simulated: number;
@@ -33,18 +40,20 @@ export async function runEmailAutomations(gym: Gym, today = new Date()): Promise
   });
 
   const summary: RunSummary = { sent: 0, simulated: 0, failed: 0, noEmail: 0, details: [] };
-  const tally = (template: string, member: string, r: SendResult | "no-email") => {
+  const started = Date.now();
+  const tally = async (template: string, member: string, r: SendResult | "no-email") => {
     if (r === "duplicate") return;
     if (r === "sent") summary.sent++;
     else if (r === "simulated") summary.simulated++;
     else if (r === "failed") summary.failed++;
     else summary.noEmail++;
     summary.details.push({ template, member, result: r });
+    if (r === "sent" && Date.now() - started < PACED_MS) await pauseBetweenEmails(PAUSE_MS);
   };
 
   // Seguimiento de clases de prueba (interesados que vinieron y no se inscribieron).
   for (const f of await runLeadFollowups(gym, today)) {
-    tally("Seguimiento de la clase de prueba", f.lead, f.result as SendResult | "no-email");
+    await tally("Seguimiento de la clase de prueba", f.lead, f.result as SendResult | "no-email");
   }
 
   const due = templates.filter((t) => t.kind === "DUE_REMINDER");
@@ -83,7 +92,7 @@ export async function runEmailAutomations(gym: Gym, today = new Date()): Promise
       const relative = -calendarDaysUntil(m.endDate, today); // días desde el vencimiento
       if (relative < offset || relative > lastDay) continue;
       if (!recipientOf(m.member)) {
-        tally(t.name, `${m.member.firstName} ${m.member.lastName}`, "no-email");
+        await tally(t.name, `${m.member.firstName} ${m.member.lastName}`, "no-email");
         continue;
       }
 
@@ -108,7 +117,7 @@ export async function runEmailAutomations(gym: Gym, today = new Date()): Promise
         },
         dedupeKey: `due:${t.id}:${m.id}`,
       });
-      tally(t.name, `${m.member.firstName} ${m.member.lastName}`, r);
+      await tally(t.name, `${m.member.firstName} ${m.member.lastName}`, r);
     }
   }
 
@@ -133,7 +142,7 @@ export async function runEmailAutomations(gym: Gym, today = new Date()): Promise
         const since = -calendarDaysUntil(refs[0], today);
         if (since < n || since > n + CATCH_UP_DAYS) continue;
         if (!recipientOf(m.member)) {
-          tally(t.name, `${m.member.firstName} ${m.member.lastName}`, "no-email");
+          await tally(t.name, `${m.member.firstName} ${m.member.lastName}`, "no-email");
           continue;
         }
 
@@ -153,7 +162,7 @@ export async function runEmailAutomations(gym: Gym, today = new Date()): Promise
           // Una vez por racha: si vuelve y deja de venir otra vez, puede salir de nuevo.
           dedupeKey: `inactive:${t.id}:${m.memberId}:${toDateInput(refs[0])}`,
         });
-        tally(t.name, `${m.member.firstName} ${m.member.lastName}`, r);
+        await tally(t.name, `${m.member.firstName} ${m.member.lastName}`, r);
       }
     }
   }
