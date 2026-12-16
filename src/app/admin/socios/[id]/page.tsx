@@ -61,6 +61,7 @@ import {
   isMinor,
   toDateInput,
   whatsappUrl,
+  dniText,
 } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -230,7 +231,7 @@ export default async function MemberDetailPage({
                 {member.firstName} {member.lastName}
               </h1>
               <p className="text-sm text-ink-400">
-                DNI {member.dni} · alumno desde {formatDate(member.joinedAt)}
+                {dniText(member.dni)} · alumno desde {formatDate(member.joinedAt)}
               </p>
               {openLeave && (
                 <p className="mt-0.5 text-xs text-rose-300">
@@ -383,7 +384,7 @@ export default async function MemberDetailPage({
               />
               <a
                 href={qrDataUrl}
-                download={`qr-${member.dni}.png`}
+                download={`qr-${member.dni ?? member.lastName}.png`}
                 className="text-xs font-semibold text-brand-400 hover:underline"
               >
                 Descargar para imprimir

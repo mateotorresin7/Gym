@@ -124,7 +124,9 @@ model User {
 model Member {
   id             String    @id @default(cuid())
   gymId          String
-  dni            String
+  // Vacío sólo en alumnos traídos del sistema anterior, hasta completarlo.
+  // Desde el panel el alta lo exige. Sin DNI no hay kiosco por DNI ni reservas.
+  dni            String?
   firstName      String
   lastName       String
   email          String?

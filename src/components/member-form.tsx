@@ -24,7 +24,7 @@ import {
 
 export type MemberFormValues = {
   id?: string;
-  dni?: string;
+  dni?: string | null;
   firstName?: string;
   lastName?: string;
   email?: string | null;
@@ -84,6 +84,9 @@ export function MemberForm({
   const [selection, setSelection] = useState<PlanSelection>({ planId: "", groupSize: 1 });
   const [promotionId, setPromotionId] = useState("");
   const minor = isMinor(birthDate ? `${birthDate}T12:00:00` : null);
+  // Alumnos traídos del sistema anterior: se completan de a poco.
+  const dniPending = editing && !member?.dni;
+  const guardianPending = editing && !(member?.guardianName && member?.guardianPhone);
 
   return (
     <form action={action} className="space-y-5">
@@ -93,13 +96,16 @@ export function MemberForm({
       <Card>
         <CardHeader title="Datos personales" />
         <div className="grid gap-4 p-5 sm:grid-cols-2">
-          <Field label="DNI *">
+          <Field
+            label={dniPending ? "DNI (pendiente)" : "DNI *"}
+            hint={dniPending ? "Sin DNI no puede registrarse en el kiosco por DNI ni reservar online." : undefined}
+          >
             <Input
               name="dni"
-              defaultValue={member?.dni}
+              defaultValue={member?.dni ?? ""}
               inputMode="numeric"
               placeholder="30123456"
-              required
+              required={!dniPending}
             />
           </Field>
           <Field label="Fecha de nacimiento">
@@ -135,11 +141,11 @@ export function MemberForm({
         <Card className="ring-1 ring-amber-500/30">
           <CardHeader
             title="Tutor o responsable legal"
-            description={`El alumno tiene ${ageFrom(`${birthDate}T12:00:00`)} años: los datos del tutor son obligatorios.`}
+            description={`El alumno tiene ${ageFrom(`${birthDate}T12:00:00`)} años: ${guardianPending ? "faltan los datos del tutor" : "los datos del tutor son obligatorios"}.`}
           />
           <div className="grid gap-4 p-5 sm:grid-cols-2">
             <Field label="Nombre y apellido *">
-              <Input name="guardianName" defaultValue={member?.guardianName ?? ""} required />
+              <Input name="guardianName" defaultValue={member?.guardianName ?? ""} required={!guardianPending} />
             </Field>
             <Field label="Parentesco">
               <Select name="guardianRelationship" defaultValue={member?.guardianRelationship ?? ""}>
@@ -155,7 +161,7 @@ export function MemberForm({
               <Input name="guardianDni" inputMode="numeric" defaultValue={member?.guardianDni ?? ""} />
             </Field>
             <Field label="Teléfono *">
-              <Input name="guardianPhone" defaultValue={member?.guardianPhone ?? ""} required />
+              <Input name="guardianPhone" defaultValue={member?.guardianPhone ?? ""} required={!guardianPending} />
             </Field>
             <Field label="Email" className="sm:col-span-2">
               <Input name="guardianEmail" type="email" defaultValue={member?.guardianEmail ?? ""} />

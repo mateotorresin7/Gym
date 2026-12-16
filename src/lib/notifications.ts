@@ -25,12 +25,12 @@ const memberInclude = {
   },
 };
 
-function baseVars(m: { firstName: string; lastName: string; dni: string }) {
+function baseVars(m: { firstName: string; lastName: string; dni: string | null }) {
   return {
     nombre: m.firstName,
     apellido: m.lastName,
     nombre_completo: `${m.firstName} ${m.lastName}`,
-    dni: m.dni,
+    dni: m.dni ?? undefined,
   };
 }
 

@@ -9,7 +9,7 @@ import {
 import { Card, CardHeader } from "@/components/ui";
 import { requireUser, STAFF_ROLES } from "@/lib/auth";
 import { listClasses, listMembers, listStaff, sessionsOfDay } from "@/lib/queries";
-import { addDays, formatLongDate, toDateInput } from "@/lib/utils";
+import { dniText, addDays, formatLongDate, toDateInput } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -70,7 +70,7 @@ export default async function TurnosPage({
 
   const memberOptions: MemberOption[] = members.map((m) => ({
     id: m.id,
-    label: `${m.lastName}, ${m.firstName} — ${m.dni}`,
+    label: `${m.lastName}, ${m.firstName} — ${dniText(m.dni)}`,
   }));
 
   const prev = toDateInput(addDays(valid, -1));

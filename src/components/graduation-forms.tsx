@@ -4,7 +4,7 @@ import { useActionState, useState } from "react";
 
 import { registerGraduationAction, saveRankAction } from "@/lib/actions/graduations";
 import { idle } from "@/lib/actions/types";
-import { toDateInput } from "@/lib/utils";
+import { dniText, toDateInput } from "@/lib/utils";
 import { SubmitButton } from "./submit-button";
 import { Alert, Checkbox, Field, Input, Select, Textarea } from "./ui";
 
@@ -85,7 +85,7 @@ export function GraduationForm({
   defaultMemberId,
 }: {
   disciplines: DisciplineWithRanks[];
-  members: { id: string; firstName: string; lastName: string; dni: string }[];
+  members: { id: string; firstName: string; lastName: string; dni: string | null }[];
   defaultMemberId?: string;
 }) {
   const [state, action] = useActionState(registerGraduationAction, idle);
@@ -101,7 +101,7 @@ export function GraduationForm({
           </option>
           {members.map((m) => (
             <option key={m.id} value={m.id}>
-              {m.lastName}, {m.firstName} — DNI {m.dni}
+              {m.lastName}, {m.firstName} — {dniText(m.dni)}
             </option>
           ))}
         </Select>

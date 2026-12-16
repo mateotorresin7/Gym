@@ -86,6 +86,11 @@ export function normalizeDni(dni: string): string {
   return dni.replace(/\D/g, "");
 }
 
+/** "DNI 30123456", o "DNI pendiente" si el alumno todavía no lo tiene cargado. */
+export function dniText(dni: string | null): string {
+  return `DNI ${dni || "pendiente"}`;
+}
+
 export function initials(first: string, last: string): string {
   return `${first.charAt(0)}${last.charAt(0)}`.toUpperCase();
 }

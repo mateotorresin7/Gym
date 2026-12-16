@@ -9,7 +9,7 @@ import { getGym } from "@/lib/gym";
 import { DEFAULT_VARIANT, listProducts, salesOfPeriod, variantPrice } from "@/lib/inventory";
 import { prisma } from "@/lib/prisma";
 import { periodBounds, shiftPeriod, validPeriod } from "@/lib/teachers";
-import { formatDateTime, formatMoney } from "@/lib/utils";
+import { dniText, formatDateTime, formatMoney } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -62,7 +62,7 @@ export default async function VentasPage({ searchParams }: { searchParams: Promi
         <div className="p-5">
           <SaleForm
             variants={sellable}
-            members={members.map((m) => ({ id: m.id, label: `${m.lastName}, ${m.firstName} — ${m.dni}` }))}
+            members={members.map((m) => ({ id: m.id, label: `${m.lastName}, ${m.firstName} — ${dniText(m.dni)}` }))}
           />
         </div>
       </Card>

@@ -78,7 +78,7 @@ export async function emailPaymentLinkAction(
       nombre: link.member.firstName,
       apellido: link.member.lastName,
       nombre_completo: `${link.member.firstName} ${link.member.lastName}`,
-      dni: link.member.dni,
+      dni: link.member.dni ?? undefined,
       plan: link.title,
       monto: formatMoney(link.amount),
       vencimiento: formatDate(link.expiresAt),

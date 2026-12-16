@@ -10,7 +10,7 @@ import {
 import { cancelSessionAction } from "@/lib/actions/classes";
 import { setSessionTrainerAction } from "@/lib/actions/teachers";
 import { idle } from "@/lib/actions/types";
-import { cn, formatTime } from "@/lib/utils";
+import { dniText, cn, formatTime } from "@/lib/utils";
 import { SubmitButton } from "./submit-button";
 import { Alert, Badge, Button, Card, Select } from "./ui";
 
@@ -18,7 +18,7 @@ export type BoardBooking = {
   id: string;
   memberId: string;
   memberName: string;
-  dni: string;
+  dni: string | null;
   status: "BOOKED" | "ATTENDED" | "CANCELLED" | "NO_SHOW";
   source: "ONLINE" | "FRONT_DESK";
   statusLabel: string;
@@ -161,7 +161,7 @@ function SessionCard({
             <div className="min-w-0">
               <p className="truncate text-sm font-medium text-white">{b.memberName}</p>
               <p className="text-[11px] text-ink-600">
-                DNI {b.dni} · {b.source === "ONLINE" ? "reserva online" : "recepción"}
+                {dniText(b.dni)} · {b.source === "ONLINE" ? "reserva online" : "recepción"}
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-1">

@@ -20,7 +20,7 @@ import { requireUser, STAFF_ROLES } from "@/lib/auth";
 import type { CheckInMethod } from "@prisma/client";
 
 import { listAttendances, listDisciplines, listMembers } from "@/lib/queries";
-import { addDays, formatLongDate, formatTime, toDateInput } from "@/lib/utils";
+import { dniText, addDays, formatLongDate, formatTime, toDateInput } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -163,7 +163,7 @@ export default async function AsistenciasPage({
             <option value="">Elegí un alumno…</option>
             {members.map((m) => (
               <option key={m.id} value={m.id}>
-                {m.lastName}, {m.firstName} — {m.dni}
+                {m.lastName}, {m.firstName} — {dniText(m.dni)}
               </option>
             ))}
           </Select>
@@ -191,7 +191,7 @@ export default async function AsistenciasPage({
                     </span>
                   </MobileItemTop>
                   <MobileMeta className="font-mono text-ink-400">
-                    DNI {a.member.dni}
+                    {dniText(a.member.dni)}
                   </MobileMeta>
                   <div className="flex items-center justify-between gap-3">
                     <MobileMeta>
@@ -235,7 +235,7 @@ export default async function AsistenciasPage({
                           {a.member.lastName}, {a.member.firstName}
                         </Link>
                       </Td>
-                      <Td className="font-mono text-xs text-ink-400">{a.member.dni}</Td>
+                      <Td className="font-mono text-xs text-ink-400">{a.member.dni ?? "Pendiente"}</Td>
                       <Td className="text-ink-400">
                         {a.discipline?.name ?? a.planName ?? "Pase libre"}
                       </Td>

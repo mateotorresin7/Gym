@@ -22,7 +22,7 @@ function memberFields(form: FormData) {
   const minor = isMinor(birthDate);
 
   return {
-    dni: normalizeDni(str(form, "dni")),
+    dni: normalizeDni(str(form, "dni")) || null,
     firstName: str(form, "firstName"),
     lastName: str(form, "lastName"),
     email: optStr(form, "email"),
@@ -53,19 +53,24 @@ function memberFields(form: FormData) {
 
 type MemberData = ReturnType<typeof memberFields>;
 
-async function validate(gymId: string, data: MemberData, selfId?: string): Promise<string | null> {
-  if (data.dni.length < 6) return "El DNI debe tener al menos 6 dígitos.";
+/** Ficha ya cargada: si le faltaba el DNI o el tutor, se puede ir completando de a poco. */
+type Current = { id: string; dni: string | null; guardianName: string | null; guardianPhone: string | null };
+
+async function validate(gymId: string, data: MemberData, current?: Current): Promise<string | null> {
+  const dniPending = !data.dni && current && !current.dni;
+  if (!dniPending && (data.dni ?? "").length < 6) return "El DNI debe tener al menos 6 dígitos.";
   if (!data.firstName) return "El nombre es obligatorio.";
   if (!data.lastName) return "El apellido es obligatorio.";
 
-  if (isMinor(data.birthDate)) {
+  const guardianPending = current && !(current.guardianName && current.guardianPhone);
+  if (isMinor(data.birthDate) && !guardianPending) {
     if (!data.guardianName || !data.guardianPhone)
       return "El alumno es menor de edad: cargá al menos el nombre y el teléfono del tutor.";
   }
 
   if (data.referralSource === "MEMBER") {
     if (!data.referredByMemberId) return "Elegí qué alumno lo recomendó.";
-    if (data.referredByMemberId === selfId) return "Un alumno no puede recomendarse a sí mismo.";
+    if (data.referredByMemberId === current?.id) return "Un alumno no puede recomendarse a sí mismo.";
     const ok = await prisma.member.count({ where: { id: data.referredByMemberId, gymId } });
     if (!ok) return "El alumno que recomienda no existe.";
   }
@@ -125,7 +130,7 @@ export async function createMemberAction(
   if (error) return fail(error);
 
   const duplicated = await prisma.member.findUnique({
-    where: { gymId_dni: { gymId: gym.id, dni: data.dni } },
+    where: { gymId_dni: { gymId: gym.id, dni: data.dni! } },
   });
   if (duplicated) return fail(`Ya existe un socio con el DNI ${data.dni}.`);
 
@@ -196,15 +201,20 @@ export async function updateMemberAction(
   const id = str(form, "id");
   const data = memberFields(form);
 
-  const exists = await prisma.member.count({ where: { id, gymId: gym.id } });
-  if (!exists) return fail("El alumno no existe.");
+  const current = await prisma.member.findFirst({
+    where: { id, gymId: gym.id },
+    select: { id: true, dni: true, guardianName: true, guardianPhone: true },
+  });
+  if (!current) return fail("El alumno no existe.");
 
-  const error = await validate(gym.id, data, id);
+  const error = await validate(gym.id, data, current);
   if (error) return fail(error);
 
-  const duplicated = await prisma.member.findFirst({
-    where: { gymId: gym.id, dni: data.dni, NOT: { id } },
-  });
+  const duplicated =
+    data.dni &&
+    (await prisma.member.findFirst({
+      where: { gymId: gym.id, dni: data.dni, NOT: { id } },
+    }));
   if (duplicated) return fail(`Otro socio ya usa el DNI ${data.dni}.`);
 
   const badPhoto = photoError(form);

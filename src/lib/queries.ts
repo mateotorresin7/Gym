@@ -10,7 +10,7 @@ import {
   type MemberStatus,
 } from "./membership";
 import { planIsAvailable } from "./plans";
-import { addDays } from "./utils";
+import { dniText, addDays } from "./utils";
 
 /** Rango [desde, hasta) de un día calendario local. */
 export function dayRange(date: Date) {
@@ -327,7 +327,7 @@ export async function memberOptions() {
     select: { id: true, firstName: true, lastName: true, dni: true },
     orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
   });
-  return members.map((m) => ({ id: m.id, label: `${m.lastName}, ${m.firstName} · ${m.dni}` }));
+  return members.map((m) => ({ id: m.id, label: `${m.lastName}, ${m.firstName} · ${dniText(m.dni)}` }));
 }
 
 export async function staffOptions() {
