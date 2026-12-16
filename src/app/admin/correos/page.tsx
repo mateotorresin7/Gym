@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { PromotionForm, RunAutomationsButton, TemplateForm } from "@/components/email-forms";
+import { PromotionForm, QrToAllForm, RunAutomationsButton, TemplateForm } from "@/components/email-forms";
 import { Badge, Button, Card, CardHeader, EmptyState } from "@/components/ui";
 import { deleteEmailTemplateAction } from "@/lib/actions/emails";
 import { MANAGER_ROLES, requireUser } from "@/lib/auth";
@@ -19,7 +19,7 @@ export const maxDuration = 300;
 const EVENT_HINT: Record<string, string> = {
   WELCOME: "Al dar de alta un alumno con email. Lleva el carnet QR.",
   PAYMENT_RECEIVED: "Cada vez que se registra un pago (en recepción o por link).",
-  QR_CARD: "Desde la ficha, con «Enviar carnet por mail».",
+  QR_CARD: "Desde la ficha, con «Enviar carnet por mail», o a todos desde acá abajo.",
   PAYMENT_LINK: "Desde la ficha, con «Mandar por mail» en un link de pago.",
   TRIAL_BOOKED: "Al agendar una clase de prueba a un interesado con email.",
   TRIAL_FOLLOWUP: "Solo, unos días después de la clase de prueba, si todavía no se inscribió.",
@@ -82,6 +82,7 @@ export default async function CorreosPage({
   const events = EVENT_KINDS.map((k) => templates.find((t) => t.kind === k)).filter(
     (t): t is (typeof templates)[number] => Boolean(t),
   );
+  const qrTemplate = templates.find((t) => t.kind === "QR_CARD");
   const mode = emailMode();
   const provider = emailProvider();
   const pay = mpMode();
@@ -213,6 +214,16 @@ export default async function CorreosPage({
           ))}
         </ul>
       </Card>
+
+      {qrTemplate && (
+        <Card>
+          <CardHeader
+            title="Enviar el carnet QR a todos"
+            description="Cada alumno recibe su propio QR. Si se repite, sale sólo a quienes todavía no lo recibieron."
+          />
+          <QrToAllForm template={{ subject: qrTemplate.subject, body: qrTemplate.body }} gymName={gym.name} />
+        </Card>
+      )}
 
       <Card>
         <CardHeader

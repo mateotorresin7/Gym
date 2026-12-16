@@ -4,13 +4,15 @@ import { useActionState, useEffect, useMemo, useRef, useState, useTransition } f
 
 import {
   countAudience,
+  countPendingQr,
   runAutomationsAction,
   saveEmailTemplateAction,
   sendPromotionAction,
+  sendQrToAllAction,
   sendTestEmailAction,
 } from "@/lib/actions/emails";
 import { idle } from "@/lib/actions/types";
-import { EMAIL_VARS, renderHtml, SAMPLE_VARS, type EmailVar } from "@/lib/email-render";
+import { EMAIL_VARS, renderHtml, SAMPLE_VARS, withIntro, type EmailVar } from "@/lib/email-render";
 import { SubmitButton } from "./submit-button";
 import { Alert, Button, Checkbox, Field, Input, Select, Textarea } from "./ui";
 
@@ -238,6 +240,64 @@ export function RunAutomationsButton() {
       <SubmitButton size="sm" pendingLabel="Revisando…">
         Revisar y enviar los avisos de hoy
       </SubmitButton>
+      <Feedback state={state} />
+    </form>
+  );
+}
+
+/** Carnet QR a todos los que todavía no lo recibieron por correo. */
+export function QrToAllForm({
+  template,
+  gymName,
+}: {
+  template: { subject: string; body: string };
+  gymName: string;
+}) {
+  const [state, action] = useActionState(sendQrToAllAction, idle);
+  const [audience, setAudience] = useState("ALL");
+  const [count, setCount] = useState<number | null>(null);
+  const [intro, setIntro] = useState(
+    "Desde hoy usamos un sistema nuevo para registrar la asistencia a las clases.",
+  );
+  const [preview, setPreview] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    setCount(null);
+    countPendingQr(audience).then((n) => alive && setCount(n));
+    return () => {
+      alive = false;
+    };
+  }, [audience, state]);
+
+  return (
+    <form action={action} className="space-y-4 p-5">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field
+          label="Para"
+          hint={count === null ? "Contando…" : `${count} alumno${count === 1 ? "" : "s"} con email que todavía no lo recibi${count === 1 ? "ó" : "eron"}.`}
+        >
+          <Select name="audience" value={audience} onChange={(e) => setAudience(e.target.value)}>
+            <option value="ALL">Todos los alumnos (también suspendidos e inactivos)</option>
+            <option value="ACTIVE">Sólo con la cuota al día</option>
+          </Select>
+        </Field>
+        <Field label="Mensaje de presentación" hint="Va después del saludo. Se puede dejar vacío.">
+          <Textarea name="intro" rows={3} maxLength={1000} value={intro} onChange={(e) => setIntro(e.target.value)} />
+        </Field>
+      </div>
+      {preview && <EmailPreview subject={template.subject} body={withIntro(template.body, intro)} gymName={gymName} />}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Checkbox name="confirm" label={`Confirmo el envío${count ? ` a ${count} alumnos` : ""}`} />
+        <div className="flex gap-2">
+          <Button type="button" variant="secondary" size="sm" onClick={() => setPreview((p) => !p)}>
+            {preview ? "Ocultar vista previa" : "Vista previa"}
+          </Button>
+          <SubmitButton size="sm" pendingLabel="Enviando… puede tardar unos minutos" disabled={count === 0}>
+            Enviar carnet QR
+          </SubmitButton>
+        </div>
+      </div>
       <Feedback state={state} />
     </form>
   );

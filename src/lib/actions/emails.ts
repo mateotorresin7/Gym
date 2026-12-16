@@ -8,6 +8,7 @@ import { runEmailAutomations } from "../email-automations";
 import { EVENT_KINDS, emailMode, emailProvider, gymVars, sendBulk, sendEmail, appUrl } from "../email";
 import { renderHtml, renderText, SAMPLE_VARS } from "../email-render";
 import { getGym } from "../gym";
+import { membersWithoutQrEmail, sendPendingQrCards, type QrAudience } from "../notifications";
 import { prisma } from "../prisma";
 import { bool, done, fail, num, str, type ActionState } from "./types";
 
@@ -204,6 +205,37 @@ export async function sendPromotionAction(
       ? `${r.simulated} correos registrados en modo prueba.`
       : `Enviado a ${r.sent} alumnos${r.failed ? ` (${r.failed} con error)` : ""}.`,
   );
+}
+
+const qrAudience = (value: string): QrAudience => (value === "ACTIVE" ? "ACTIVE" : "ALL");
+
+/** Cuántos alumnos con email todavía no recibieron su carnet. */
+export async function countPendingQr(audience: string) {
+  await requireUser(MANAGER_ROLES);
+  const gym = await getGym();
+  return (await membersWithoutQrEmail(gym.id, qrAudience(audience))).length;
+}
+
+/** Manda el carnet QR a todos los que todavía no lo recibieron. */
+export async function sendQrToAllAction(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const user = await requireUser(MANAGER_ROLES);
+  const gym = await getGym();
+  if (!bool(form, "confirm")) return fail("Confirmá el envío tildando la casilla.");
+
+  const r = await sendPendingQrCards({
+    gymId: gym.id,
+    audience: qrAudience(str(form, "audience")),
+    intro: str(form, "intro").slice(0, 1000),
+    createdById: user.id,
+  });
+  revalidate();
+  if (r.simulated) return done(`${r.simulated} carnets registrados en modo prueba (no salieron).`);
+  const rest = [
+    r.failed && `${r.failed} con error (mirá el registro)`,
+    r.remaining && `faltan ${r.remaining}: volvé a tocar el botón para seguir`,
+  ].filter(Boolean);
+  if (!r.sent) return rest.length ? fail(`No se envió ninguno: ${rest.join("; ")}.`) : done("Ya lo recibieron todos.");
+  return done(`Carnet enviado a ${r.sent} alumnos${rest.length ? `; ${rest.join("; ")}` : ""}.`);
 }
 
 /** Marca o desmarca la baja de promociones de un alumno desde el panel. */

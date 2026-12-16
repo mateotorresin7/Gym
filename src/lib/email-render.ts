@@ -147,3 +147,11 @@ export function timingLabel(kind: string, days: number | null | undefined): stri
   if (d === 0) return "El día del vencimiento";
   return `${d} día${d === 1 ? "" : "s"} después de vencida`;
 }
+
+/** Agrega un párrafo después del saludo (el primer párrafo) de una plantilla. */
+export function withIntro(body: string, intro?: string): string {
+  const text = intro?.trim();
+  if (!text) return body;
+  const [greeting, ...rest] = body.split("\n\n");
+  return [greeting, text, ...rest].join("\n\n");
+}

@@ -4,7 +4,8 @@ import { runEmailAutomations } from "@/lib/email-automations";
 import { getGym } from "@/lib/gym";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+// Por Gmail salen de a uno: con muchos avisos juntos, 60 s no alcanzan.
+export const maxDuration = 300;
 
 /**
  * Avisos automáticos del día. Lo llama el cron de Vercel (vercel.json) con
