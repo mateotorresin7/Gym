@@ -8,6 +8,7 @@ import { getGym } from "./gym";
 import {
   EXPIRING_SOON_DAYS,
   memberStatus,
+  overdueDays,
   type MemberStatus,
 } from "./membership";
 import { planIsAvailable } from "./plans";
@@ -27,9 +28,9 @@ const latestMembership = {
   include: { plan: true },
 };
 
-/** Cuánto debe cada alumno; los que no deben no figuran. */
+/** Cuánto y desde cuándo debe cada alumno; los que no deben no figuran. */
 export async function debtByMember(gymId: string) {
-  return new Map((await listDebtors(gymId)).map((d) => [d.member.id, d.total]));
+  return new Map((await listDebtors(gymId)).map((d) => [d.member.id, { total: d.total, since: d.since }]));
 }
 
 export type MemberWithStatus = Awaited<ReturnType<typeof listMembers>>[number];
@@ -63,12 +64,14 @@ export async function listMembers(opts: {
 
   const withStatus = members.map((m) => {
     const current = m.memberships[0] ?? null;
-    const debt = debtors.get(m.id) ?? 0;
+    const owed = debtors.get(m.id);
+    const debt = owed?.total ?? 0;
     return {
       ...m,
       currentMembership: current,
       debt,
       status: memberStatus(m, current, debt),
+      overdueDays: overdueDays(current, owed?.since),
     };
   });
 
@@ -116,8 +119,13 @@ export async function getMember(id: string) {
   if (!member) return null;
 
   const current = member.memberships[0] ?? null;
-  const { total } = await memberDebt(gym.id, member.id);
-  return { ...member, currentMembership: current, status: memberStatus(member, current, total) };
+  const { total, since } = await memberDebt(gym.id, member.id);
+  return {
+    ...member,
+    currentMembership: current,
+    status: memberStatus(member, current, total),
+    overdueDays: overdueDays(current, since),
+  };
 }
 
 export async function findMemberByDni(dni: string) {
@@ -281,7 +289,8 @@ export async function overdueMembers(limit = 50) {
   return members.map((m) => ({
     ...m,
     currentMembership: m.memberships[0] ?? null,
-    debt: debtors.get(m.id) ?? 0,
+    debt: debtors.get(m.id)?.total ?? 0,
+    overdueDays: overdueDays(m.memberships[0], debtors.get(m.id)?.since),
   }));
 }
 

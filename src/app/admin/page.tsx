@@ -17,6 +17,7 @@ import {
 import { MANAGER_ROLES, requireUser, STAFF_ROLES } from "@/lib/auth";
 import { generateRecurringExpenses, upcomingExpenses } from "@/lib/expenses";
 import { getGym } from "@/lib/gym";
+import { overdueLabel } from "@/lib/membership";
 import {
   attendanceSeries,
   dashboardStats,
@@ -329,12 +330,11 @@ export default async function AdminDashboard() {
   );
 }
 
-/** Por qué figura vencido: cuota en rojo, deuda o las dos cosas. */
+/** Por qué figura vencido: días de atraso y cuánto debe. */
 function overdueReason(m: Awaited<ReturnType<typeof overdueMembers>>[number]) {
-  const days = m.currentMembership ? daysUntil(m.currentMembership.endDate) : null;
   return [
+    m.overdueDays === null ? "sin cuotas registradas" : overdueLabel(m.overdueDays),
     m.debt > 0 && `debe ${formatMoney(m.debt)}`,
-    days === null ? "sin cuotas registradas" : days < 0 && `venció hace ${Math.abs(days)} d`,
   ]
     .filter(Boolean)
     .join(" · ");

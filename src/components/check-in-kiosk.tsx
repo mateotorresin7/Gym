@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useActionState, useEffect, useRef, useState } from "react";
 
 import { checkInAction, checkInByQrAction, type CheckInResult } from "@/lib/actions/attendance";
+import { overdueLabel } from "@/lib/membership";
 import { cn, dueLabel, formatDate, formatMoney } from "@/lib/utils";
 
 /** Segundos que queda en pantalla el resultado antes de volver a escanear. */
@@ -356,7 +357,7 @@ function ResultCard({
               styles.chip,
             )}
           >
-            {result.status === "INACTIVE" && result.daysLeft! >= 0 ? "Vencido" : dueLabel(result.daysLeft!)}
+            {result.status === "INACTIVE" ? overdueLabel(result.overdueDays) : dueLabel(result.daysLeft!)}
           </span>
           <p className="text-sm text-ink-300">
             {result.daysLeft! < 0 ? "Venció el " : result.debt ? "Cuota hasta el " : "Vence el "}

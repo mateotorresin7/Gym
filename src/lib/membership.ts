@@ -1,4 +1,4 @@
-import { daysUntil } from "./utils";
+import { calendarDaysUntil, daysUntil } from "./utils";
 
 /** Días de antelación con los que una cuota se considera "por vencer". */
 export const EXPIRING_SOON_DAYS = 7;
@@ -30,6 +30,30 @@ export function memberStatus(
   if (days < 0) return "INACTIVE";
   if (days <= EXPIRING_SOON_DAYS) return "EXPIRING";
   return "ACTIVE";
+}
+
+/**
+ * Días de atraso de un alumno vencido: desde que venció la cuota o desde que
+ * debe, lo que sea más viejo. `null` si no hay desde cuándo contar.
+ */
+export function overdueDays(latest: MembershipLike, debtSince?: Date | null): number | null {
+  const late = [
+    latest && latest.status !== "CANCELLED" ? -calendarDaysUntil(latest.endDate) : -1,
+    debtSince ? -calendarDaysUntil(debtSince) : -1,
+  ].filter((d) => d >= 0);
+  return late.length ? Math.max(...late) : null;
+}
+
+/** "Vencido hace 12 días"; sin días, sólo "Vencido". */
+export function overdueLabel(days: number | null | undefined): string {
+  if (days === null || days === undefined) return "Vencido";
+  if (days === 0) return "Vencido desde hoy";
+  return `Vencido hace ${days} día${days === 1 ? "" : "s"}`;
+}
+
+/** Etiqueta del estado, con los días de atraso si está vencido. */
+export function statusText(m: { status: MemberStatus; overdueDays: number | null }): string {
+  return m.status === "INACTIVE" ? overdueLabel(m.overdueDays) : STATUS_LABEL[m.status];
 }
 
 export const STATUS_LABEL: Record<MemberStatus, string> = {

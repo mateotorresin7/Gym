@@ -32,6 +32,7 @@ const chargeSelect = {
   amount: true,
   discountAmount: true,
   date: true,
+  dueSince: true,
   payments: { select: { amount: true } },
 } satisfies Prisma.ChargeSelect;
 
@@ -50,6 +51,8 @@ export type DebtItem = {
   paid: number;
   due: number;
   startDate: Date;
+  /** Desde cuándo se debe: de acá salen los días de atraso. */
+  since: Date;
 };
 
 const sumPaid = (payments: { amount: unknown }[]) =>
@@ -69,6 +72,7 @@ function fromMembership(m: MembershipRow): DebtItem {
     paid,
     due: round(price - paid),
     startDate: m.startDate,
+    since: m.startDate,
   };
 }
 
@@ -85,6 +89,7 @@ function fromCharge(c: ChargeRow): DebtItem {
     paid,
     due: round(price - paid),
     startDate: c.date,
+    since: c.dueSince ?? c.date,
   };
 }
 
@@ -95,6 +100,9 @@ export function parseDebtRef(ref: string | null): { membershipId: string } | { c
   if (ref.startsWith("c:")) return { chargeId: ref.slice(2) };
   return null;
 }
+
+const oldest = (items: DebtItem[]) =>
+  items.reduce<Date | null>((acc, i) => (!acc || i.since < acc ? i.since : acc), null);
 
 const owes = (i: DebtItem) => i.due > 0.009;
 
@@ -114,7 +122,7 @@ export async function memberDebt(gymId: string, memberId: string) {
   const items = [...memberships.map(fromMembership), ...charges.map(fromCharge)]
     .filter(owes)
     .sort((a, b) => a.startDate.getTime() - b.startDate.getTime());
-  return { total: items.reduce((acc, i) => acc + i.due, 0), items };
+  return { total: items.reduce((acc, i) => acc + i.due, 0), since: oldest(items), items };
 }
 
 /** Saldo pendiente de cada cuota (aunque sea 0), para el historial. */
@@ -148,5 +156,7 @@ export async function listDebtors(gymId: string) {
   };
   for (const r of memberships) add(r.memberId, r.member, fromMembership(r));
   for (const c of charges) add(c.memberId, c.member, fromCharge(c));
-  return [...byMember.values()].sort((a, b) => b.total - a.total);
+  return [...byMember.values()]
+    .map((d) => ({ ...d, since: oldest(d.items) }))
+    .sort((a, b) => b.total - a.total);
 }

@@ -6,7 +6,7 @@ import { requireUser, STAFF_ROLES } from "../auth";
 import { memberDebt } from "../debt";
 import { getGym } from "../gym";
 import { prisma } from "../prisma";
-import { checkInMessage, memberStatus, type MemberStatus } from "../membership";
+import { checkInMessage, memberStatus, overdueDays, type MemberStatus } from "../membership";
 import { membershipLabel } from "../plans";
 import {
   clearFailures,
@@ -29,6 +29,8 @@ export type CheckInResult = {
   endDate?: string;
   /** Días que faltan para el vencimiento (negativo = días de atraso). */
   daysLeft?: number;
+  /** Días de atraso, por la cuota o por la deuda. */
+  overdueDays?: number | null;
   /** Saldo pendiente (cuotas y cargos). Sin valor = no debe nada. */
   debt?: number;
   className?: string;
@@ -80,7 +82,9 @@ async function checkIn(
   const status = memberStatus(member, current);
   const label = membershipLabel(current);
   const daysLeft = current ? calendarDaysUntil(current.endDate) : undefined;
-  const debt = (await memberDebt(gym.id, member.id)).total || undefined;
+  const { total, since } = await memberDebt(gym.id, member.id);
+  const debt = total || undefined;
+  const late = overdueDays(current, since);
   const photoUrl = member.photo
     ? `data:${member.photo.mime};base64,${Buffer.from(member.photo.data).toString("base64")}`
     : member.photoUrl;
@@ -101,6 +105,7 @@ async function checkIn(
       planLabel: label ?? undefined,
       endDate: current ? current.endDate.toISOString() : undefined,
       daysLeft,
+      overdueDays: late,
       debt,
       at: Date.now(),
     };
@@ -170,6 +175,7 @@ async function checkIn(
     planLabel: label ?? undefined,
     endDate: current ? current.endDate.toISOString() : undefined,
     daysLeft,
+    overdueDays: late,
     debt,
     className: booking?.session.gymClass.name,
     at: Date.now(),

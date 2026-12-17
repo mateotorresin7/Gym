@@ -188,7 +188,9 @@ Abrí http://localhost:3000.
   última membresía (`src/lib/membership.ts`). `ACTIVE`, `EXPIRING` (vence dentro de
   7 días, configurable en `EXPIRING_SOON_DAYS`), `INACTIVE` (vencida,
   o con cualquier deuda aunque la cuota siga en fecha) y `SUSPENDED` (baja manual).
-  La deuda sólo cambia cómo figura: no bloquea el ingreso ni las reservas. Así nunca queda desactualizado.
+  La deuda sólo cambia cómo figura: no bloquea el ingreso ni las reservas.
+  Los días de atraso cuentan desde que venció la cuota o desde que debe, lo más
+  viejo (`overdueDays`; en un cargo, `dueSince` o su fecha). Así nunca queda desactualizado.
 - **Renovación encadenada.** Si la cuota vigente todavía no venció, la nueva empieza
   al día siguiente del vencimiento: no se regalan ni se cobran días de más.
 - **Reservas.** Se controla cupo, clase cancelada, turno ya iniciado y reserva

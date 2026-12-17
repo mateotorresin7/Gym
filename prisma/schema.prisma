@@ -843,6 +843,8 @@ model Charge {
   amount      Decimal  @db.Decimal(12, 2)
   date        DateTime @default(now())
   notes       String?
+  // Desde cuándo se debe, si no es la fecha de carga (saldos del sistema anterior).
+  dueSince DateTime?
   // Descuento ya restado de amount (precio original = amount + discountAmount).
   discountAmount Decimal? @db.Decimal(12, 2)
   discountReason String?

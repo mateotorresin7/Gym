@@ -37,7 +37,7 @@ import { getGym } from "@/lib/gym";
 import { LEAVE_REASONS } from "@/lib/leave";
 import { mpMode } from "@/lib/mercadopago";
 import { memberPromotionContext, offerablePromotions } from "@/lib/promotion-service";
-import { STATUS_CLASS, STATUS_LABEL } from "@/lib/membership";
+import { STATUS_CLASS, statusText } from "@/lib/membership";
 import { linkUrl, renewalSpec } from "@/lib/payment-links";
 import { prisma } from "@/lib/prisma";
 import { membershipLabel, toPlanOption } from "@/lib/plans";
@@ -265,11 +265,11 @@ export default async function MemberDetailPage({
                 </p>
               )}
               <Badge className={cn("mt-1.5 sm:hidden", STATUS_CLASS[member.status])}>
-                {STATUS_LABEL[member.status]}
+                {statusText(member)}
               </Badge>
             </div>
             <Badge className={cn("hidden sm:inline-flex", STATUS_CLASS[member.status])}>
-              {STATUS_LABEL[member.status]}
+              {statusText(member)}
             </Badge>
           </div>
 

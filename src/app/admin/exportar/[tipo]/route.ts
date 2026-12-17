@@ -3,7 +3,7 @@ import ExcelJS from "exceljs";
 import { MANAGER_ROLES, requireUser } from "@/lib/auth";
 import { PAYMENT_METHOD_LABEL } from "@/lib/expenses";
 import { getGym } from "@/lib/gym";
-import { memberStatus, STATUS_LABEL } from "@/lib/membership";
+import { memberStatus, overdueDays, STATUS_LABEL } from "@/lib/membership";
 import { membershipLabel } from "@/lib/plans";
 import { prisma } from "@/lib/prisma";
 import { debtByMember } from "@/lib/queries";
@@ -57,6 +57,7 @@ async function sheetFor(tipo: string, url: URL, gymId: string) {
         { header: "Nacimiento", key: "birthDate", date: true, width: 12 },
         { header: "Domicilio", key: "address", width: 26 },
         { header: "Estado", key: "status", width: 12 },
+        { header: "Días de atraso", key: "overdue", width: 14 },
         { header: "Debe", key: "debt", money: true, width: 12 },
         { header: "Plan", key: "plan", width: 30 },
         { header: "Vence", key: "endDate", date: true, width: 12 },
@@ -71,12 +72,15 @@ async function sheetFor(tipo: string, url: URL, gymId: string) {
       ];
       const rows = members.map((m) => {
         const current = m.memberships[0] ?? null;
-        const debt = debtors.get(m.id) ?? 0;
+        const owed = debtors.get(m.id);
+        const debt = owed?.total ?? 0;
+        const status = memberStatus(m, current, debt);
         return {
           ...m,
           birthDate: day(m.birthDate),
           joinedAt: day(m.joinedAt),
-          status: STATUS_LABEL[memberStatus(m, current, debt)],
+          status: STATUS_LABEL[status],
+          overdue: status === "INACTIVE" ? overdueDays(current, owed?.since) : null,
           debt,
           plan: membershipLabel(current) ?? "",
           endDate: day(current?.endDate),

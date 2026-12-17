@@ -16,7 +16,7 @@ import {
   Th,
 } from "@/components/ui";
 import { requireUser, STAFF_ROLES } from "@/lib/auth";
-import { STATUS_CLASS, STATUS_LABEL, type MemberStatus } from "@/lib/membership";
+import { STATUS_CLASS, STATUS_LABEL, statusText, type MemberStatus } from "@/lib/membership";
 import { listMembers } from "@/lib/queries";
 import { dniText, cn, daysUntil, formatDate, formatMoney } from "@/lib/utils";
 
@@ -136,7 +136,7 @@ export default async function SociosPage({
                         {m.lastName}, {m.firstName}
                       </Link>
                       <Badge className={cn("shrink-0", STATUS_CLASS[m.status])}>
-                        {STATUS_LABEL[m.status]}
+                        {statusText(m)}
                       </Badge>
                     </MobileItemTop>
                     <MobileMeta className="font-mono text-ink-400">
@@ -199,7 +199,7 @@ export default async function SociosPage({
                         </Td>
                         <Td>
                           <Badge className={STATUS_CLASS[m.status]}>
-                            {STATUS_LABEL[m.status]}
+                            {statusText(m)}
                           </Badge>
                           {m.debt > 0 && (
                             <p className="mt-1 text-xs font-semibold text-rose-400">
