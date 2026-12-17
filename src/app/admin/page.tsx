@@ -84,7 +84,7 @@ export default async function AdminDashboard() {
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <Kpi label="Alumnos activos" value={stats.active} hint={`${stats.total} en total`} tone="emerald" />
         <Kpi label="Por vencer" value={stats.expiring} hint="próximos 7 días" tone="amber" href="/admin/socios?status=EXPIRING" />
-        <Kpi label="Vencidos" value={stats.inactive} hint="para recuperar" tone="rose" href="/admin/socios?status=INACTIVE" />
+        <Kpi label="Vencidos" value={stats.inactive} hint="cuota vencida o con deuda" tone="rose" href="/admin/socios?status=INACTIVE" />
         <Kpi
           label={isOwner ? "Ingresos del mes" : "Asistencias hoy"}
           value={isOwner ? formatMoney(stats.revenueMonth) : stats.attendancesToday}
@@ -258,7 +258,8 @@ export default async function AdminDashboard() {
 
         <Card>
           <CardHeader
-            title="Alumnos con cuota vencida"
+            title="Alumnos vencidos"
+            description="Con la cuota vencida o con deuda."
             action={
               <Link
                 href="/admin/socios?status=INACTIVE"
@@ -282,9 +283,7 @@ export default async function AdminDashboard() {
                       {m.lastName}, {m.firstName}
                     </Link>
                     <MobileMeta>
-                      {m.currentMembership
-                        ? `venció hace ${Math.abs(daysUntil(m.currentMembership.endDate))} d`
-                        : "sin cuotas registradas"}
+                      {overdueReason(m)}
                       {m.phone ?? m.email ? ` · ${m.phone ?? m.email}` : ""}
                     </MobileMeta>
                   </MobileItem>
@@ -296,7 +295,7 @@ export default async function AdminDashboard() {
                   <thead>
                     <tr>
                       <Th>Alumno</Th>
-                      <Th>Última cuota</Th>
+                      <Th>Motivo</Th>
                       <Th className="text-right">Contacto</Th>
                     </tr>
                   </thead>
@@ -312,9 +311,7 @@ export default async function AdminDashboard() {
                       </Link>
                     </Td>
                     <Td className="text-ink-400">
-                      {m.currentMembership
-                        ? `venció hace ${Math.abs(daysUntil(m.currentMembership.endDate))} d`
-                        : "sin cuotas registradas"}
+                      {overdueReason(m)}
                     </Td>
                     <Td className="text-right text-xs text-ink-400">
                       {m.phone ?? m.email ?? "—"}
@@ -330,6 +327,17 @@ export default async function AdminDashboard() {
       </div>
     </div>
   );
+}
+
+/** Por qué figura vencido: cuota en rojo, deuda o las dos cosas. */
+function overdueReason(m: Awaited<ReturnType<typeof overdueMembers>>[number]) {
+  const days = m.currentMembership ? daysUntil(m.currentMembership.endDate) : null;
+  return [
+    m.debt > 0 && `debe ${formatMoney(m.debt)}`,
+    days === null ? "sin cuotas registradas" : days < 0 && `venció hace ${Math.abs(days)} d`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function Kpi({

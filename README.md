@@ -125,9 +125,9 @@ Abrí http://localhost:3000.
 - **Plan familiar.** Se cobra al titular; cada integrante recibe su cuota con la
   misma vigencia (precio 0) y un `groupId` común.
 - **Kiosco.** Semáforo: verde = al día, amarillo = vence en 7 días o menos
-  (`EXPIRING_SOON_DAYS`), rojo = vencida (con los días de atraso). Muestra fecha
+  (`EXPIRING_SOON_DAYS`), rojo = vencida (con los días de atraso) o con deuda. Muestra fecha
   exacta y días restantes, y vuelve a escanear solo a los 8 segundos. Si el
-  alumno tiene un saldo pendiente lo muestra («Debe $ 60.000») y nunca sale en verde.
+  alumno tiene un saldo pendiente figura «Vencido» y muestra cuánto debe.
 
 - **Deuda.** Cada cuota lleva saldo: precio menos los pagos asociados. Se puede
   cobrar menos que el total (o nada) al renovar, y registrar pagos a cuenta
@@ -186,8 +186,9 @@ Abrí http://localhost:3000.
   Gastos.
 - **Estado del socio.** No se guarda en la base: se calcula siempre a partir de la
   última membresía (`src/lib/membership.ts`). `ACTIVE`, `EXPIRING` (vence dentro de
-  7 días, configurable en `EXPIRING_SOON_DAYS`), `INACTIVE` (vencida) y `SUSPENDED`
-  (baja manual). Así nunca queda desactualizado.
+  7 días, configurable en `EXPIRING_SOON_DAYS`), `INACTIVE` (vencida,
+  o con cualquier deuda aunque la cuota siga en fecha) y `SUSPENDED` (baja manual).
+  La deuda sólo cambia cómo figura: no bloquea el ingreso ni las reservas. Así nunca queda desactualizado.
 - **Renovación encadenada.** Si la cuota vigente todavía no venció, la nueva empieza
   al día siguiente del vencimiento: no se regalan ni se cobran días de más.
 - **Reservas.** Se controla cupo, clase cancelada, turno ya iniciado y reserva

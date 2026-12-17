@@ -18,7 +18,7 @@ import {
 import { requireUser, STAFF_ROLES } from "@/lib/auth";
 import { STATUS_CLASS, STATUS_LABEL, type MemberStatus } from "@/lib/membership";
 import { listMembers } from "@/lib/queries";
-import { dniText, cn, daysUntil, formatDate } from "@/lib/utils";
+import { dniText, cn, daysUntil, formatDate, formatMoney } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -150,6 +150,11 @@ export default async function SociosPage({
                           })`
                         : ""}
                     </MobileMeta>
+                    {m.debt > 0 && (
+                      <MobileMeta className="font-semibold text-rose-400">
+                        Debe {formatMoney(m.debt)}
+                      </MobileMeta>
+                    )}
                     {(m.phone ?? m.email) && (
                       <MobileMeta className="text-ink-400">
                         {m.phone ?? m.email}
@@ -196,6 +201,11 @@ export default async function SociosPage({
                           <Badge className={STATUS_CLASS[m.status]}>
                             {STATUS_LABEL[m.status]}
                           </Badge>
+                          {m.debt > 0 && (
+                            <p className="mt-1 text-xs font-semibold text-rose-400">
+                              Debe {formatMoney(m.debt)}
+                            </p>
+                          )}
                         </Td>
                         <Td className="text-ink-400">
                           {m.currentMembership?.plan.name ?? "—"}

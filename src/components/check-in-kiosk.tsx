@@ -276,11 +276,11 @@ function DniPanel({
 type Light = "green" | "yellow" | "red";
 
 /**
- * Semáforo de la cuota: verde = al día, amarillo = vence en 7 días o menos o
- * tiene un saldo pendiente, rojo = vencida, suspendida o DNI/QR no reconocido.
+ * Semáforo de la cuota: verde = al día, amarillo = vence en 7 días o menos,
+ * rojo = vencida, con deuda, suspendida o DNI/QR no reconocido.
  */
 function lightOf(result: NonNullable<CheckInResult>): Light {
-  if (result.status === "ACTIVE") return result.debt ? "yellow" : "green";
+  if (result.status === "ACTIVE") return "green";
   if (result.status === "EXPIRING") return "yellow";
   return "red";
 }
@@ -356,10 +356,10 @@ function ResultCard({
               styles.chip,
             )}
           >
-            {dueLabel(result.daysLeft!)}
+            {result.status === "INACTIVE" && result.daysLeft! >= 0 ? "Vencido" : dueLabel(result.daysLeft!)}
           </span>
           <p className="text-sm text-ink-300">
-            {result.daysLeft! < 0 ? "Venció el " : "Vence el "}
+            {result.daysLeft! < 0 ? "Venció el " : result.debt ? "Cuota hasta el " : "Vence el "}
             <span className="font-bold text-white">{formatDate(result.endDate!)}</span>
           </p>
         </div>

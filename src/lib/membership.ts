@@ -13,12 +13,17 @@ export type MembershipLike = {
 /**
  * Estado del socio derivado de su última membresía.
  * No se guarda en base: se calcula siempre para que nunca quede desactualizado.
+ *
+ * Con `debt` (lo que debe) figura vencido aunque la cuota siga en fecha. Es lo
+ * que se muestra; para permitir ingresos o reservas se llama sin la deuda.
  */
 export function memberStatus(
   member: { suspended: boolean },
   latest: MembershipLike,
+  debt = 0,
 ): MemberStatus {
   if (member.suspended) return "SUSPENDED";
+  if (debt > 0) return "INACTIVE";
   if (!latest || latest.status === "CANCELLED") return "INACTIVE";
 
   const days = daysUntil(latest.endDate);

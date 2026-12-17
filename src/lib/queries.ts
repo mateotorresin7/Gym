@@ -3,6 +3,7 @@ import "server-only";
 import type { CheckInMethod } from "@prisma/client";
 
 import { prisma } from "./prisma";
+import { listDebtors, memberDebt } from "./debt";
 import { getGym } from "./gym";
 import {
   EXPIRING_SOON_DAYS,
@@ -26,6 +27,11 @@ const latestMembership = {
   include: { plan: true },
 };
 
+/** Cuánto debe cada alumno; los que no deben no figuran. */
+export async function debtByMember(gymId: string) {
+  return new Map((await listDebtors(gymId)).map((d) => [d.member.id, d.total]));
+}
+
 export type MemberWithStatus = Awaited<ReturnType<typeof listMembers>>[number];
 
 export async function listMembers(opts: {
@@ -35,6 +41,7 @@ export async function listMembers(opts: {
   const gym = await getGym();
   const search = opts.search?.trim();
 
+  const debtors = await debtByMember(gym.id);
   const members = await prisma.member.findMany({
     where: {
       gymId: gym.id,
@@ -56,10 +63,12 @@ export async function listMembers(opts: {
 
   const withStatus = members.map((m) => {
     const current = m.memberships[0] ?? null;
+    const debt = debtors.get(m.id) ?? 0;
     return {
       ...m,
       currentMembership: current,
-      status: memberStatus(m, current),
+      debt,
+      status: memberStatus(m, current, debt),
     };
   });
 
@@ -107,7 +116,8 @@ export async function getMember(id: string) {
   if (!member) return null;
 
   const current = member.memberships[0] ?? null;
-  return { ...member, currentMembership: current, status: memberStatus(member, current) };
+  const { total } = await memberDebt(gym.id, member.id);
+  return { ...member, currentMembership: current, status: memberStatus(member, current, total) };
 }
 
 export async function findMemberByDni(dni: string) {
@@ -128,6 +138,8 @@ export async function dashboardStats() {
   const { start: todayStart, end: todayEnd } = dayRange(now);
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const soon = addDays(now, EXPIRING_SOON_DAYS);
+  // Los que deben cuentan como vencidos, no como activos ni por vencer.
+  const debtorIds = [...(await debtByMember(gym.id)).keys()];
 
   const [
     total,
@@ -147,6 +159,7 @@ export async function dashboardStats() {
       where: {
         gymId: gym.id,
         suspended: false,
+        id: { notIn: debtorIds },
         memberships: { some: { status: "ACTIVE", endDate: { gt: now } } },
       },
     }),
@@ -154,6 +167,7 @@ export async function dashboardStats() {
       where: {
         gymId: gym.id,
         suspended: false,
+        id: { notIn: debtorIds },
         memberships: {
           some: { status: "ACTIVE", endDate: { gt: now, lte: soon } },
         },
@@ -228,16 +242,17 @@ export async function dashboardStats() {
   };
 }
 
-/** Socios cuya cuota vence en los próximos `days` días. */
+/** Socios al día cuya cuota vence en los próximos `days` días. */
 export async function expiringMembers(days = EXPIRING_SOON_DAYS) {
   const gym = await getGym();
   const now = new Date();
+  const debtorIds = [...(await debtByMember(gym.id)).keys()];
   const memberships = await prisma.membership.findMany({
     where: {
       gymId: gym.id,
       status: "ACTIVE",
       endDate: { gt: now, lte: addDays(now, days) },
-      member: { suspended: false },
+      member: { suspended: false, id: { notIn: debtorIds } },
     },
     include: { member: true, plan: true },
     orderBy: { endDate: "asc" },
@@ -245,21 +260,29 @@ export async function expiringMembers(days = EXPIRING_SOON_DAYS) {
   return memberships;
 }
 
-/** Socios con la cuota vencida, ordenados por antigüedad de vencimiento. */
+/** Socios con la cuota vencida o con deuda, por apellido. */
 export async function overdueMembers(limit = 50) {
   const gym = await getGym();
   const now = new Date();
+  const debtors = await debtByMember(gym.id);
   const members = await prisma.member.findMany({
     where: {
       gymId: gym.id,
       suspended: false,
-      NOT: { memberships: { some: { status: "ACTIVE", endDate: { gt: now } } } },
+      OR: [
+        { id: { in: [...debtors.keys()] } },
+        { NOT: { memberships: { some: { status: "ACTIVE", endDate: { gt: now } } } } },
+      ],
     },
     include: { memberships: latestMembership },
     orderBy: { lastName: "asc" },
     take: limit,
   });
-  return members.map((m) => ({ ...m, currentMembership: m.memberships[0] ?? null }));
+  return members.map((m) => ({
+    ...m,
+    currentMembership: m.memberships[0] ?? null,
+    debt: debtors.get(m.id) ?? 0,
+  }));
 }
 
 /** Sesiones de clase de un día con sus reservas. */

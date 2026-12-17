@@ -85,13 +85,15 @@ async function checkIn(
     ? `data:${member.photo.mime};base64,${Buffer.from(member.photo.data).toString("base64")}`
     : member.photoUrl;
 
+  // Con deuda figura vencido, pero el ingreso se decide sólo por la cuota.
+  const shownStatus = memberStatus(member, current, debt);
   const overdueAllowed = status === "INACTIVE" && gym.allowOverdueCheckIn;
   const message = checkInMessage(status, current?.endDate);
 
   if (!message.ok && !overdueAllowed) {
     return {
       ok: false,
-      status,
+      status: shownStatus,
       title: message.title,
       detail: message.detail,
       memberName: `${member.firstName} ${member.lastName}`,
@@ -152,16 +154,16 @@ async function checkIn(
 
   return {
     ok: true,
-    status,
+    status: shownStatus,
     title: `¡Hola, ${member.firstName}!`,
     detail: recent
       ? "Tu asistencia de hoy ya estaba registrada."
       : overdueAllowed
         ? "Asistencia registrada. Tu cuota está vencida: pasá por recepción."
-        : status === "EXPIRING"
-          ? "Asistencia registrada. Tu cuota está por vencer: renovala en recepción."
-          : debt
-            ? "Asistencia registrada. Tenés un saldo pendiente: pasá por recepción."
+        : debt
+          ? "Asistencia registrada. Figurás vencido por un saldo pendiente: pasá por recepción."
+          : status === "EXPIRING"
+            ? "Asistencia registrada. Tu cuota está por vencer: renovala en recepción."
             : "Asistencia registrada. ¡A entrenar!",
     memberName: `${member.firstName} ${member.lastName}`,
     photoUrl,

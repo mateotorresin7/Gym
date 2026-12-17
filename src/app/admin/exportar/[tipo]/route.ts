@@ -6,6 +6,7 @@ import { getGym } from "@/lib/gym";
 import { memberStatus, STATUS_LABEL } from "@/lib/membership";
 import { membershipLabel } from "@/lib/plans";
 import { prisma } from "@/lib/prisma";
+import { debtByMember } from "@/lib/queries";
 import { REFERRAL_LABEL } from "@/lib/referral";
 import { parsePeriod, periodOf, toDateInput } from "@/lib/utils";
 
@@ -33,6 +34,7 @@ const day = (d: Date | null | undefined) => (d ? new Date(`${toDateInput(d)}T00:
 async function sheetFor(tipo: string, url: URL, gymId: string) {
   switch (tipo) {
     case "socios": {
+      const debtors = await debtByMember(gymId);
       const members = await prisma.member.findMany({
         where: { gymId },
         include: {
@@ -55,6 +57,7 @@ async function sheetFor(tipo: string, url: URL, gymId: string) {
         { header: "Nacimiento", key: "birthDate", date: true, width: 12 },
         { header: "Domicilio", key: "address", width: 26 },
         { header: "Estado", key: "status", width: 12 },
+        { header: "Debe", key: "debt", money: true, width: 12 },
         { header: "Plan", key: "plan", width: 30 },
         { header: "Vence", key: "endDate", date: true, width: 12 },
         { header: "Alta", key: "joinedAt", date: true, width: 12 },
@@ -68,11 +71,13 @@ async function sheetFor(tipo: string, url: URL, gymId: string) {
       ];
       const rows = members.map((m) => {
         const current = m.memberships[0] ?? null;
+        const debt = debtors.get(m.id) ?? 0;
         return {
           ...m,
           birthDate: day(m.birthDate),
           joinedAt: day(m.joinedAt),
-          status: STATUS_LABEL[memberStatus(m, current)],
+          status: STATUS_LABEL[memberStatus(m, current, debt)],
+          debt,
           plan: membershipLabel(current) ?? "",
           endDate: day(current?.endDate),
           referral: m.referralSource
