@@ -143,6 +143,13 @@ Abrí http://localhost:3000.
   o importe) va sobre cualquier deuda, cuota o cargo (también al cobrarla, en
   «Registrar pago»), o en la próxima cuota al renovar si la actual ya está paga. **Cancelar deuda** deja de reclamarla sin registrar un pago: no suma a
   la caja y queda anotado el motivo, la fecha y quién.
+- **Seguro ECCO** (`src/lib/insurance.ts`, `/admin/seguros`). Dura 6 meses y es
+  independiente de las cuotas: no toca el plan, la deuda ni el estado del alumno.
+  Cada renovación es una fila de `Insurance`; si se cobra en el momento crea un
+  pago «Seguro ECCO», y si ya venía pago no suma a la caja. La renovación arranca
+  cuando vence el actual, o ese día si ya venció.
+- **Detalle de cobros.** Informes → Ventas e ingresos lista cada pago del período,
+  con búsqueda y filtros por concepto y medio.
 - **Gastos.** Las categorías se renombran, se ocultan (dejan de ofrecerse al
   cargar gastos) o se borran si nunca se usaron. El Resumen avisa al dueño y a
   administración de los gastos pendientes que vencen en los próximos 7 días.

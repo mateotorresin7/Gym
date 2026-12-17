@@ -60,6 +60,7 @@ model Gym {
   products          Product[]
   sales             Sale[]
   stockMovements    StockMovement[]
+  insurances        Insurance[]
 }
 
 // ---------------------------------------------------------------- Personas
@@ -184,6 +185,7 @@ model Member {
   purchases        Sale[]
   fromLead         Lead?
   charges          Charge[]
+  insurances       Insurance[]
   // Promociones dirigidas a alumnos puntuales.
   promotions       Promotion[]   @relation("PromotionMembers")
   // Cuotas con promoción por referido que usaron a este alumno como referido.
@@ -373,8 +375,31 @@ model Payment {
   charge     Charge?     @relation(fields: [chargeId], references: [id], onDelete: SetNull)
   createdBy  User?       @relation("PaymentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   sale       Sale?
+  insurance  Insurance?
 
   @@index([gymId, paidAt])
+}
+
+/// Seguro del alumno (ECCO, 6 meses). Independiente de las cuotas: cada
+/// renovación es una fila y vale la de vencimiento más lejano.
+model Insurance {
+  id          String   @id @default(cuid())
+  gymId       String
+  memberId    String
+  startDate   DateTime
+  endDate     DateTime
+  paidAt      DateTime
+  // Cobro en la caja. Vacío si ya venía pago de antes.
+  paymentId   String?  @unique
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  gym     Gym      @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member  Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  payment Payment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  @@index([gymId, endDate])
+  @@index([memberId, endDate])
 }
 
 // ---------------------------------------------------------------- Clases y turnos

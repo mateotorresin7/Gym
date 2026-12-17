@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { PaymentsDetail } from "@/components/payments-detail";
 import { BarChart, PairBarChart, ShareRow } from "@/components/report-charts";
 import { Button, Card, CardHeader, EmptyState, Input, Select } from "@/components/ui";
 import { MANAGER_ROLES, requireUser } from "@/lib/auth";
@@ -17,7 +18,7 @@ import {
   type Period,
   type SalesSummary,
 } from "@/lib/reports";
-import { cn, formatMoney, toDateInput } from "@/lib/utils";
+import { cn, formatDate, formatMoney, fullName, toDateInput } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -191,10 +192,38 @@ async function SalesTab({ gymId, params }: { gymId: string; params: Params }) {
           />
         </Card>
         <Card>
-          <CardHeader title="Por concepto" description="Cuotas por plan, ventas de productos, cargos y otros pagos sueltos." />
+          <CardHeader title="Por concepto" description="Cuotas por plan, seguro, ventas de productos, cargos y otros pagos sueltos." />
           <BreakdownTable a={sa.byPlan} b={sb?.byPlan} />
         </Card>
       </div>
+
+      <Card>
+        <CardHeader
+          title="Detalle de cobros"
+          description={`Cada pago del ${periodLabel(a)}.`}
+          action={
+            <a
+              href={`/admin/exportar/pagos?from=${a.from}&to=${a.to}`}
+              className="text-xs font-semibold text-brand-400 hover:underline"
+            >
+              Exportar Excel
+            </a>
+          }
+        />
+        <PaymentsDetail
+          rows={sa.payments.map((p) => ({
+            id: p.id,
+            memberId: p.member?.id ?? null,
+            name: p.member ? fullName(p.member) : "Venta de mostrador",
+            amount: p.amount,
+            concept: p.concept ?? p.group,
+            group: p.group,
+            method: PAYMENT_METHOD_LABEL[p.method],
+            date: formatDate(p.paidAt),
+            createdBy: p.createdBy?.name ?? null,
+          }))}
+        />
+      </Card>
     </div>
   );
 }

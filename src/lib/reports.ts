@@ -2,6 +2,7 @@ import "server-only";
 
 import type { PaymentMethod, ReferralSource } from "@prisma/client";
 
+import { INSURANCE_NAME } from "./insurance";
 import { prisma } from "./prisma";
 import { toDateInput } from "./utils";
 
@@ -150,13 +151,19 @@ export async function salesSummary(gymId: string, period: Period) {
     prisma.payment.findMany({
       where: { gymId, paidAt: range },
       select: {
+        id: true,
         amount: true,
         method: true,
         paidAt: true,
+        concept: true,
+        member: { select: { id: true, firstName: true, lastName: true } },
+        createdBy: { select: { name: true } },
+        insurance: { select: { id: true } },
         membership: { select: { plan: { select: { name: true } } } },
         sale: { select: { id: true } },
         chargeId: true,
       },
+      orderBy: [{ paidAt: "desc" }, { createdAt: "desc" }],
     }),
     prisma.membership.findMany({
       where: { gymId, createdAt: range, status: { not: "CANCELLED" }, price: { gt: 0 } },
@@ -169,15 +176,24 @@ export async function salesSummary(gymId: string, period: Period) {
   const byMethod = new Map<PaymentMethod, number>();
   const byPlan = new Map<string, number>();
   const byDay = new Map<string, number>();
+  const rows = [];
   for (const p of payments) {
     const amount = Number(p.amount);
     total += amount;
     byMethod.set(p.method, (byMethod.get(p.method) ?? 0) + amount);
     const plan =
-      p.membership?.plan.name ?? (p.sale ? "Ventas de productos" : p.chargeId ? "Cargos y deudas" : "Otros cobros");
+      p.membership?.plan.name ??
+      (p.insurance
+        ? INSURANCE_NAME
+        : p.sale
+          ? "Ventas de productos"
+          : p.chargeId
+            ? "Cargos y deudas"
+            : "Otros cobros");
     byPlan.set(plan, (byPlan.get(plan) ?? 0) + amount);
     const day = toDateInput(p.paidAt);
     byDay.set(day, (byDay.get(day) ?? 0) + amount);
+    rows.push({ ...p, amount, group: plan });
   }
 
   const days: { date: string; amount: number }[] = [];
@@ -187,6 +203,8 @@ export async function salesSummary(gymId: string, period: Period) {
   return {
     total,
     count: payments.length,
+    /** Cada cobro, del más nuevo al más viejo. */
+    payments: rows,
     average: payments.length ? total / payments.length : 0,
     quotas: quotas.length,
     discounts: quotas.reduce((acc, q) => acc + Number(q.discountAmount ?? 0), 0),

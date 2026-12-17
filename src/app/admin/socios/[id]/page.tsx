@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { PaymentLinksPanel, SendQrButton, type LinkView } from "@/components/billing-panel";
+import { EditInsuranceForm, InsuranceForm } from "@/components/insurance-forms";
 import { MemberForm } from "@/components/member-form";
 import { CancelDebtForm, ChangePlanForm, DiscountForm } from "@/components/membership-edit-forms";
 import { ChargeForm, PaymentForm, RenewForm } from "@/components/membership-forms";
@@ -24,6 +25,7 @@ import {
 import { requireUser, STAFF_ROLES } from "@/lib/auth";
 import { manualAttendanceAction } from "@/lib/actions/attendance";
 import { toggleMarketingAction } from "@/lib/actions/emails";
+import { deleteInsuranceAction } from "@/lib/actions/insurance";
 import {
   deleteMemberAction,
   cancelChargeAction,
@@ -34,6 +36,14 @@ import {
 import { memberDebt, membershipDueMap } from "@/lib/debt";
 import { emailMode, recipientOf } from "@/lib/email";
 import { getGym } from "@/lib/gym";
+import {
+  INSURANCE_CLASS,
+  INSURANCE_LABEL,
+  INSURANCE_NAME,
+  insuranceEnd,
+  insuranceState,
+  renewalStart,
+} from "@/lib/insurance";
 import { LEAVE_REASONS } from "@/lib/leave";
 import { mpMode } from "@/lib/mercadopago";
 import { memberPromotionContext, offerablePromotions } from "@/lib/promotion-service";
@@ -52,6 +62,7 @@ import {
 import { REFERRAL_LABEL } from "@/lib/referral";
 import { memberQrDataUrl } from "@/lib/qr";
 import {
+  calendarDaysUntil,
   cn,
   daysUntil,
   formatDate,
@@ -217,6 +228,9 @@ export default async function MemberDetailPage({
   const photoUrl = member.photo
     ? `/admin/socios/${member.id}/foto?v=${member.photo.updatedAt.getTime()}`
     : null;
+  const insurance = member.insurances[0] ?? null;
+  const insuranceNow = insuranceState(insurance);
+  const insuranceDays = insurance ? calendarDaysUntil(insurance.endDate) : 0;
   const minor = isMinor(member.birthDate);
   const referral = member.referralSource
     ? [
@@ -351,7 +365,7 @@ export default async function MemberDetailPage({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-5">
         <Card className="p-4">
           <p className="label mb-1">Cuota vigente</p>
           <p className="text-lg font-bold text-white">
@@ -390,6 +404,20 @@ export default async function MemberDetailPage({
             Pagó {formatMoney(totalPaid)} en {member.payments.length} movimiento
             {member.payments.length === 1 ? "" : "s"}
           </p>
+        </Card>
+        <Card className="col-span-2 p-4 xl:col-span-1">
+          <p className="label mb-1">{INSURANCE_NAME}</p>
+          <Badge className={INSURANCE_CLASS[insuranceNow]}>{INSURANCE_LABEL[insuranceNow]}</Badge>
+          <p className="mt-1 text-xs text-ink-500">
+            {insurance
+              ? `${insuranceDays >= 0 ? "Vence" : "Venció"} el ${formatDate(insurance.endDate)} · pagado el ${formatDate(insurance.paidAt)}`
+              : "No figura si lo pagó."}
+          </p>
+          {isManager && (
+            <a href="#seguro" className="mt-1 inline-block text-xs font-semibold text-brand-400 hover:underline">
+              {insurance ? "Renovar o corregir" : "Registrar"}
+            </a>
+          )}
         </Card>
       </div>
 
@@ -515,6 +543,69 @@ export default async function MemberDetailPage({
             />
             <ChargeForm memberId={member.id} />
           </Card>
+
+          <div id="seguro" className="scroll-mt-20">
+            <Card>
+              <CardHeader
+                title={INSURANCE_NAME}
+                description={
+                  insurance
+                    ? "Dura 6 meses y va aparte de la cuota."
+                    : `Sin registrar. Contando desde el alta (${formatDate(member.joinedAt)}) vencería el ${insuranceEnd(toDateInput(member.joinedAt)).split("-").reverse().join("/")}.`
+                }
+              />
+              {member.insurances.length > 0 && (
+                <ul className="divide-y divide-ink-850 border-b border-ink-800 text-sm">
+                  {member.insurances.map((s) => {
+                    const state = insuranceState(s);
+                    return (
+                      <li key={s.id} className="px-5 py-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="font-medium text-white">
+                              {formatDate(s.startDate)} → {formatDate(s.endDate)}
+                            </p>
+                            <p className="text-xs text-ink-500">
+                              Pagado el {formatDate(s.paidAt)}
+                              {s.payment ? ` · ${formatMoney(s.payment.amount)}` : " · sin cobro en la caja"}
+                            </p>
+                          </div>
+                          <Badge className={cn("shrink-0", INSURANCE_CLASS[state])}>
+                            {calendarDaysUntil(s.startDate) > 0 ? "Próximo" : INSURANCE_LABEL[state]}
+                          </Badge>
+                        </div>
+                        {isManager && (
+                          <details className="mt-1">
+                            <summary className="cursor-pointer text-xs font-semibold text-brand-400">Corregir</summary>
+                            <EditInsuranceForm
+                              id={s.id}
+                              startDate={toDateInput(s.startDate)}
+                              paidAt={toDateInput(s.paidAt)}
+                            />
+                            <form action={deleteInsuranceAction} className="pt-2">
+                              <input type="hidden" name="id" value={s.id} />
+                              <button className="text-xs text-ink-500 hover:text-rose-400">
+                                Eliminar este seguro{s.payment ? " (el cobro queda en Pagos)" : ""}
+                              </button>
+                            </form>
+                          </details>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {isManager && (
+                <InsuranceForm
+                  memberId={member.id}
+                  renewing={Boolean(insurance)}
+                  chargeStart={renewalStart(insurance)}
+                  joinedAt={toDateInput(member.joinedAt)}
+                  today={toDateInput(new Date())}
+                />
+              )}
+            </Card>
+          </div>
 
           <Card>
             <CardHeader title="Ficha" />

@@ -3,6 +3,7 @@ import ExcelJS from "exceljs";
 import { MANAGER_ROLES, requireUser } from "@/lib/auth";
 import { PAYMENT_METHOD_LABEL } from "@/lib/expenses";
 import { getGym } from "@/lib/gym";
+import { INSURANCE_LABEL, INSURANCE_NAME, insuranceState } from "@/lib/insurance";
 import { memberStatus, overdueDays, STATUS_LABEL } from "@/lib/membership";
 import { membershipLabel } from "@/lib/plans";
 import { prisma } from "@/lib/prisma";
@@ -43,6 +44,7 @@ async function sheetFor(tipo: string, url: URL, gymId: string) {
             take: 1,
             include: { plan: true, discipline: true, disciplines: { select: { name: true } } },
           },
+          insurances: { orderBy: { endDate: "desc" }, take: 1 },
           referredByMember: { select: { firstName: true, lastName: true } },
           referredByUser: { select: { name: true } },
         },
@@ -61,6 +63,9 @@ async function sheetFor(tipo: string, url: URL, gymId: string) {
         { header: "Debe", key: "debt", money: true, width: 12 },
         { header: "Plan", key: "plan", width: 30 },
         { header: "Vence", key: "endDate", date: true, width: 12 },
+        { header: INSURANCE_NAME, key: "insurance", width: 14 },
+        { header: "Seguro pagado", key: "insurancePaid", date: true, width: 14 },
+        { header: "Seguro vence", key: "insuranceEnd", date: true, width: 13 },
         { header: "Alta", key: "joinedAt", date: true, width: 12 },
         { header: "Cómo llegó", key: "referral", width: 28 },
         { header: "Recomendado por", key: "referredBy", width: 22 },
@@ -84,6 +89,9 @@ async function sheetFor(tipo: string, url: URL, gymId: string) {
           debt,
           plan: membershipLabel(current) ?? "",
           endDate: day(current?.endDate),
+          insurance: INSURANCE_LABEL[insuranceState(m.insurances[0])],
+          insurancePaid: day(m.insurances[0]?.paidAt),
+          insuranceEnd: day(m.insurances[0]?.endDate),
           referral: m.referralSource
             ? [REFERRAL_LABEL[m.referralSource], m.referralDetail].filter(Boolean).join(" · ")
             : "",
