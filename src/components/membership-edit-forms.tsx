@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 
 import { cancelDebtAction, changePlanAction, discountMembershipAction } from "@/lib/actions/members";
 import { idle } from "@/lib/actions/types";
+import { FRIEND_DISCOUNT } from "@/lib/discounts";
 import { keepValues } from "./keep-values";
 import type { DebtOption } from "./membership-forms";
 import { PlanFields, type PlanOption } from "./plan-fields";
@@ -16,7 +17,6 @@ export type EditableQuota = {
   planId: string;
   disciplineId: string | null;
   canChangePlan: boolean;
-  canDiscount: boolean;
 };
 
 function Feedback({ state }: { state: { error?: string; ok?: boolean; message?: string } }) {
@@ -28,14 +28,34 @@ function Feedback({ state }: { state: { error?: string; ok?: boolean; message?: 
   );
 }
 
+/** Lee "10.000" o "12,5" mientras se escribe (el servidor lo vuelve a leer). */
+const parseAmount = (raw: string) =>
+  Number(raw.replace(/[$\s]/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".")) || 0;
+
 /** Tipo de descuento: los de traer amigos ya vienen con su porcentaje. */
-export function DiscountFields({ emptyLabel = "Sin descuento" }: { emptyLabel?: string }) {
+export function DiscountFields({
+  emptyLabel = "Sin descuento",
+  onChange,
+}: {
+  emptyLabel?: string;
+  /** Avisa el descuento elegido, para mostrar cuánto queda. */
+  onChange?: (discount: { percent: number; amount: number }) => void;
+}) {
   const [kind, setKind] = useState("");
+  const notify = (k: string, raw: string) =>
+    onChange?.({
+      percent: FRIEND_DISCOUNT[k]?.percent ?? (k === "PERCENT" ? parseAmount(raw) : 0),
+      amount: k === "AMOUNT" ? parseAmount(raw) : 0,
+    });
   const friends = kind === "FRIEND_1" || kind === "FRIEND_2";
   return (
     <>
       <Field label="Descuento">
-        <Select name="discountKind" value={kind} onChange={(e) => setKind(e.target.value)}>
+        <Select name="discountKind" value={kind} onChange={(e) => {
+            setKind(e.target.value);
+            notify(e.target.value, "");
+          }}
+        >
           <option value="">{emptyLabel}</option>
           <option value="FRIEND_1">Trajo 1 amigo — 50 %</option>
           <option value="FRIEND_2">Trajo 2 amigos — cuota gratis</option>
@@ -45,7 +65,14 @@ export function DiscountFields({ emptyLabel = "Sin descuento" }: { emptyLabel?: 
       </Field>
       {(kind === "PERCENT" || kind === "AMOUNT") && (
         <Field label={kind === "PERCENT" ? "Porcentaje *" : "Importe a descontar *"}>
-          <Input name="discountValue" inputMode="decimal" placeholder={kind === "PERCENT" ? "20" : "10.000"} required />
+          <Input
+            key={kind}
+            name="discountValue"
+            inputMode="decimal"
+            placeholder={kind === "PERCENT" ? "20" : "10.000"}
+            onChange={(e) => notify(kind, e.target.value)}
+            required
+          />
         </Field>
       )}
       {kind && (
@@ -117,15 +144,14 @@ export function ChangePlanForm({
   );
 }
 
-export function QuotaDiscountForm({ memberId, quotas }: { memberId: string; quotas: EditableQuota[] }) {
+export function DiscountForm({ memberId, items }: { memberId: string; items: { ref: string; label: string }[] }) {
   const [state, action, pending] = useActionState(discountMembershipAction, idle);
-  const [quotaId, setQuotaId] = useState(quotas[0]?.id ?? "");
-  if (!quotas.length)
+  if (!items.length)
     return (
       <div className="space-y-4 p-5">
         <Feedback state={state} />
         <p className="text-sm text-ink-400">
-          No tiene cuotas con saldo pendiente. Para descontarle la próxima, usá «Renovar cuota»: arranca
+          No tiene deudas para descontar. Para descontarle la próxima, usá «Renovar cuota»: arranca
           cuando vence la actual.
         </p>
       </div>
@@ -134,11 +160,15 @@ export function QuotaDiscountForm({ memberId, quotas }: { memberId: string; quot
     <form onSubmit={keepValues(action)} className="space-y-4 p-5">
       <input type="hidden" name="memberId" value={memberId} />
       <div className="grid gap-4 sm:grid-cols-2">
-        <QuotaSelect
-          quotas={quotas}
-          value={quotas.some((q) => q.id === quotaId) ? quotaId : quotas[0].id}
-          onChange={setQuotaId}
-        />
+        <Field label="Aplicar a" className="sm:col-span-2">
+          <Select name="debtRef">
+            {items.map((i) => (
+              <option key={i.ref} value={i.ref}>
+                {i.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
         <DiscountFields emptyLabel="Sin descuento (quita el que tenga)" />
       </div>
       <Feedback state={state} />

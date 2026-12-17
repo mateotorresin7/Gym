@@ -8,7 +8,8 @@ import { Prisma, type PaymentMethod, type ReferralSource } from "@prisma/client"
 import { MANAGER_ROLES, requireUser, STAFF_ROLES } from "../auth";
 import { getGym } from "../gym";
 import { prisma } from "../prisma";
-import { cancelDebt, changeMembershipPlan, setMembershipDiscount, type Discount } from "../membership-edit";
+import { FRIEND_DISCOUNT, type Discount } from "../discounts";
+import { cancelDebt, changeMembershipPlan, setDiscount } from "../membership-edit";
 import { assignMembership } from "../membership-service";
 import { notifyPayment, notifyWelcome, sendQrCard } from "../notifications";
 import { REFERRAL_LABEL } from "../referral";
@@ -299,11 +300,6 @@ function planInputs(form: FormData) {
   };
 }
 
-const FRIEND_DISCOUNT: Record<string, { percent: number; label: string }> = {
-  FRIEND_1: { percent: 50, label: "Trajo 1 amigo" },
-  FRIEND_2: { percent: 100, label: "Trajo 2 amigos" },
-};
-
 /** Descuento elegido en el formulario (ver DiscountFields). */
 function discountInput(form: FormData): Discount {
   const kind = str(form, "discountKind");
@@ -358,22 +354,19 @@ export async function changePlanAction(_prev: ActionState, form: FormData): Prom
   }
 }
 
-/** Pone, cambia o quita el descuento de una cuota ya registrada. */
+/** Pone, cambia o quita el descuento de una cuota o un cargo ya registrados. */
 export async function discountMembershipAction(_prev: ActionState, form: FormData): Promise<ActionState> {
   await requireUser(MANAGER_ROLES);
   const gym = await getGym();
+  const target = parseDebtRef(optStr(form, "debtRef"));
+  if (!target) return fail("Elegí a qué se aplica.");
   try {
     const discount = discountInput(form);
     const r = await prisma.$transaction((tx) =>
-      setMembershipDiscount(tx, {
-        gymId: gym.id,
-        memberId: str(form, "memberId"),
-        membershipId: str(form, "membershipId"),
-        discount,
-      }),
+      setDiscount(tx, { gymId: gym.id, memberId: str(form, "memberId"), target, discount }),
     );
     revalidateMoney();
-    const head = r.off > 0 ? `Descuento de ${formatMoney(r.off)} aplicado.` : "La cuota quedó sin descuento.";
+    const head = r.off > 0 ? `Descuento de ${formatMoney(r.off)} aplicado.` : "Quedó sin descuento.";
     return done(`${head} Vale ${formatMoney(r.price)}${r.due > 0 ? ` y debe ${formatMoney(r.due)}` : " y no debe nada"}.`);
   } catch (e) {
     return fail(errorText(e, "No se pudo guardar el descuento."));
@@ -470,8 +463,6 @@ export async function registerPaymentAction(
   const user = await requireUser(STAFF_ROLES);
   const gym = await getGym();
   const memberId = str(form, "memberId");
-  const amount = num(form, "amount");
-  if (amount <= 0) return fail("El importe debe ser mayor a cero.");
   const exists = await prisma.member.count({ where: { id: memberId, gymId: gym.id } });
   if (!exists) return fail("El alumno no existe.");
 
@@ -497,24 +488,59 @@ export async function registerPaymentAction(
     concept ??= charge.concept;
   }
 
-  const payment = await prisma.payment.create({
-    data: {
-      gymId: gym.id,
-      memberId,
-      membershipId,
-      chargeId,
-      amount,
-      method: (str(form, "method") || "CASH") as PaymentMethod,
-      concept: concept ?? "Pago",
-      paidAt: date(form, "paidAt") ?? new Date(),
-      createdById: user.id,
-    },
-  });
-  after(() => notifyPayment(payment.id, user.id).catch(() => null));
+  let result: { paymentId: string | null; off: number; left: number };
+  try {
+    const discount = discountInput(form);
+    const hasDiscount = discount.percent > 0 || discount.amount > 0;
+    if (hasDiscount && !target) return fail("Elegí la deuda a la que va el descuento.");
+    if (hasDiscount && !MANAGER_ROLES.includes(user.role))
+      return fail("Sólo el dueño o recepción pueden hacer descuentos.");
 
-  revalidatePath(`/admin/socios/${memberId}`);
-  revalidatePath("/admin/pagos");
-  return done("Pago registrado.");
+    // Descuento y pago van juntos: si uno falla, no queda el otro a medias.
+    result = await prisma.$transaction(async (tx) => {
+      const applied =
+        hasDiscount && target
+          ? await setDiscount(tx, { gymId: gym.id, memberId, target, discount })
+          : null;
+      // Con descuento, el importe vacío es todo lo que queda por pagar.
+      const amount = applied && str(form, "amount") === "" ? applied.due : num(form, "amount");
+      if (applied && amount > applied.due)
+        throw new Error(`Con el descuento quedan ${formatMoney(applied.due)} por pagar: revisá el importe.`);
+      if (applied ? amount < 0 : amount <= 0) throw new Error("El importe debe ser mayor a cero.");
+      const payment =
+        amount > 0
+          ? await tx.payment.create({
+              data: {
+                gymId: gym.id,
+                memberId,
+                membershipId,
+                chargeId,
+                amount,
+                method: (str(form, "method") || "CASH") as PaymentMethod,
+                concept: concept ?? "Pago",
+                paidAt: date(form, "paidAt") ?? new Date(),
+                createdById: user.id,
+              },
+            })
+          : null;
+      return { paymentId: payment?.id ?? null, off: applied?.off ?? 0, left: applied ? applied.due - amount : 0 };
+    });
+  } catch (e) {
+    return fail(errorText(e, "No se pudo registrar el pago."));
+  }
+  const { paymentId, off, left } = result;
+  if (paymentId) after(() => notifyPayment(paymentId, user.id).catch(() => null));
+
+  revalidateMoney();
+  return done(
+    [
+      off > 0 && `Descuento de ${formatMoney(off)} aplicado.`,
+      paymentId && "Pago registrado.",
+      left > 0.009 && `Queda debiendo ${formatMoney(left)}.`,
+    ]
+      .filter(Boolean)
+      .join(" "),
+  );
 }
 
 export async function deletePaymentAction(form: FormData) {

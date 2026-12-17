@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 
 import { PaymentLinksPanel, SendQrButton, type LinkView } from "@/components/billing-panel";
 import { MemberForm } from "@/components/member-form";
-import { CancelDebtForm, ChangePlanForm, QuotaDiscountForm } from "@/components/membership-edit-forms";
+import { CancelDebtForm, ChangePlanForm, DiscountForm } from "@/components/membership-edit-forms";
 import { ChargeForm, PaymentForm, RenewForm } from "@/components/membership-forms";
 import {
   Badge,
@@ -164,8 +164,22 @@ export default async function MemberDetailPage({
     ref: i.ref,
     label: `${i.label} (${formatDate(i.startDate)})`,
     due: formatMoney(i.due),
+    listPrice: i.price + i.discount,
+    paid: i.paid,
   }));
-  // Cuotas que se pueden modificar: las vigentes o próximas, y las que deben.
+  // Lo que debe, más lo que ya tiene un descuento (para cambiarlo o quitarlo).
+  const discountItems = [
+    ...debtOptions.map((d) => ({ ref: d.ref, label: `${d.label} — debe ${d.due}` })),
+    ...[
+      ...member.memberships
+        .filter((m) => m.status !== "CANCELLED" && m.trackBalance && m.discountAmount)
+        .map((m) => ({ ref: `m:${m.id}`, label: `cuota ${membershipLabel(m) ?? m.plan.name} (${formatDate(m.startDate)})` })),
+      ...member.charges
+        .filter((c) => !c.cancelled && c.discountAmount)
+        .map((c) => ({ ref: `c:${c.id}`, label: `${c.concept} (${formatDate(c.date)})` })),
+    ].filter((i) => !debtOptions.some((d) => d.ref === i.ref)),
+  ];
+  // Cuotas a las que se les puede cambiar el plan: vigentes o próximas.
   const quotas = member.memberships
     .filter((m) => m.status !== "CANCELLED")
     .map((m) => ({
@@ -174,7 +188,6 @@ export default async function MemberDetailPage({
       planId: m.planId,
       disciplineId: m.disciplineId,
       canChangePlan: m.endDate > new Date() && !m.groupId,
-      canDiscount: m.trackBalance && ((dueMap.get(m.id)?.due ?? 0) > 0 || Boolean(m.discountAmount)),
     }));
   const linkViews: LinkView[] = links.map((l) => {
     const url = linkUrl(l.token);
@@ -425,7 +438,7 @@ export default async function MemberDetailPage({
             )}
           </Card>
 
-          {isManager && member.memberships.length > 0 && (
+          {isManager && (member.memberships.length > 0 || discountItems.length > 0) && (
             <Card>
               <CardHeader
                 title="Modificar cuota"
@@ -449,7 +462,7 @@ export default async function MemberDetailPage({
                   <summary className="cursor-pointer px-5 py-3 text-sm font-semibold text-brand-400">
                     Aplicar un descuento
                   </summary>
-                  <QuotaDiscountForm memberId={member.id} quotas={quotas.filter((q) => q.canDiscount)} />
+                  <DiscountForm memberId={member.id} items={discountItems} />
                 </details>
               </div>
             </Card>
@@ -482,7 +495,7 @@ export default async function MemberDetailPage({
                 debt.total > 0 ? `Debe ${formatMoney(debt.total)}: el pago se aplica a la cuota o cargo elegido.` : undefined
               }
             />
-            <PaymentForm memberId={member.id} debts={debtOptions} />
+            <PaymentForm memberId={member.id} debts={debtOptions} canDiscount={isManager} />
           </Card>
 
           {isManager && debt.total > 0 && (
@@ -666,6 +679,9 @@ export default async function MemberDetailPage({
                         </p>
                         <p className="text-xs text-ink-500">
                           {formatDate(c.date)} · {formatMoney(c.amount)}
+                          {c.discountAmount
+                            ? ` (${c.discountReason ?? "descuento"}: −${formatMoney(c.discountAmount)})`
+                            : ""}
                           {c.notes ? ` · ${c.notes}` : ""}
                         </p>
                       </div>

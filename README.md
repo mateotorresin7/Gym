@@ -140,8 +140,8 @@ Abrí http://localhost:3000.
 - **Modificar una cuota** (dueño y recepción, desde la ficha). Cambiar el plan
   conserva el vencimiento; se elige si mantiene el precio o toma el del plan
   nuevo. El descuento (trajo 1 amigo = 50 %, 2 amigos = gratis, otro porcentaje
-  o importe) va sobre una cuota con saldo o, si ya está paga, en la próxima al
-  renovar. **Cancelar deuda** deja de reclamarla sin registrar un pago: no suma a
+  o importe) va sobre cualquier deuda, cuota o cargo (también al cobrarla, en
+  «Registrar pago»), o en la próxima cuota al renovar si la actual ya está paga. **Cancelar deuda** deja de reclamarla sin registrar un pago: no suma a
   la caja y queda anotado el motivo, la fecha y quién.
 - **Gastos.** Las categorías se renombran, se ocultan (dejan de ofrecerse al
   cargar gastos) o se borran si nunca se usaron. El Resumen avisa al dueño y a

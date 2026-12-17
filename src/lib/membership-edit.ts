@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@prisma/client";
 
+import { discountValue, type Discount } from "./discounts";
 import { resolveDisciplines } from "./membership-service";
 import { planIsAvailable } from "./plans";
 import { formatDate, formatMoney, toNumber } from "./utils";
@@ -97,48 +98,62 @@ export async function changeMembershipPlan(
   };
 }
 
-export type Discount = { percent: number; amount: number; reason: string | null };
+export type DebtTarget = { membershipId: string } | { chargeId: string };
 
-/** Pone, cambia o quita (percent y amount en 0) el descuento de una cuota. */
-export async function setMembershipDiscount(
+/**
+ * Pone, cambia o quita (percent y amount en 0) el descuento de una cuota o de
+ * un cargo. Reemplaza al que tuviera: se calcula sobre el precio original.
+ */
+export async function setDiscount(
   tx: Tx,
-  input: { gymId: string; memberId: string; membershipId: string; discount: Discount },
+  input: { gymId: string; memberId: string; target: DebtTarget; discount: Discount },
 ) {
-  const { quota, paid } = await loadQuota(tx, input.gymId, input.memberId, input.membershipId);
-  if (!quota.trackBalance)
-    throw new Error(`Esa cuota no tiene saldo para descontar. ${NEXT_QUOTA_HINT}`);
-  if (quota.groupId && toNumber(quota.price) === 0)
-    throw new Error("Es parte de un plan familiar: el descuento va en la cuota del titular.");
+  const { target, discount } = input;
+  let current: { price: number; discount: number; paid: number };
+  if ("membershipId" in target) {
+    const { quota, paid } = await loadQuota(tx, input.gymId, input.memberId, target.membershipId);
+    if (!quota.trackBalance)
+      throw new Error(`Esa cuota no tiene saldo para descontar. ${NEXT_QUOTA_HINT}`);
+    if (quota.groupId && toNumber(quota.price) === 0)
+      throw new Error("Es parte de un plan familiar: el descuento va en la cuota del titular.");
+    current = { price: toNumber(quota.price), discount: toNumber(quota.discountAmount), paid };
+  } else {
+    const { charge, paid } = await loadCharge(tx, input.gymId, input.memberId, target.chargeId);
+    current = { price: toNumber(charge.amount), discount: toNumber(charge.discountAmount), paid };
+  }
 
-  const listPrice = round2(toNumber(quota.price) + toNumber(quota.discountAmount ?? 0));
-  const off = discountValue(listPrice, input.discount);
+  const listPrice = round2(current.price + current.discount);
+  const off = discountValue(listPrice, discount);
   const price = round2(listPrice - off);
-  if (price < paid)
+  if (price < current.paid)
     throw new Error(
-      `Ya pagó ${formatMoney(paid)} por esta cuota: con el descuento valdría ${formatMoney(price)}. ${NEXT_QUOTA_HINT}`,
+      `Ya pagó ${formatMoney(current.paid)} y con el descuento valdría ${formatMoney(price)}. ${NEXT_QUOTA_HINT}`,
     );
 
-  await tx.membership.update({
-    where: { id: quota.id },
-    data: {
-      price,
-      discountAmount: off > 0 ? off : null,
-      discountReason: off > 0 ? input.discount.reason : null,
-      promotionId: null,
-      promotionReferralId: null,
-    },
-  });
+  const data = {
+    discountAmount: off > 0 ? off : null,
+    discountReason: off > 0 ? discount.reason : null,
+  };
+  if ("membershipId" in target)
+    await tx.membership.update({
+      where: { id: target.membershipId },
+      data: { ...data, price, promotionId: null, promotionReferralId: null },
+    });
+  else await tx.charge.update({ where: { id: target.chargeId }, data: { ...data, amount: price } });
   await tx.paymentLink.updateMany({
-    where: { membershipId: quota.id, status: "PENDING" },
+    where: { ...target, status: "PENDING" },
     data: { status: "CANCELLED" },
   });
-  return { price, off, due: round2(price - paid) };
+  return { price, off, due: round2(price - current.paid) };
 }
 
-/** Importe que descuenta sobre un precio, nunca más que el precio. */
-export function discountValue(price: number, d: Pick<Discount, "percent" | "amount">): number {
-  const off = d.percent > 0 ? (price * Math.min(d.percent, 100)) / 100 : Math.max(d.amount, 0);
-  return round2(Math.min(off, price));
+async function loadCharge(tx: Tx, gymId: string, memberId: string, id: string) {
+  const charge = await tx.charge.findFirst({
+    where: { id, memberId, gymId, cancelled: false },
+    include: { payments: { select: { amount: true } } },
+  });
+  if (!charge) throw new Error("El cargo elegido no existe.");
+  return { charge, paid: charge.payments.reduce((acc, p) => acc + toNumber(p.amount), 0) };
 }
 
 /**
@@ -150,7 +165,7 @@ export async function cancelDebt(
   input: {
     gymId: string;
     memberId: string;
-    target: { membershipId: string } | { chargeId: string };
+    target: DebtTarget;
     reason: string;
     by: string;
   },
@@ -174,12 +189,8 @@ export async function cancelDebt(
     return due;
   }
 
-  const charge = await tx.charge.findFirst({
-    where: { id: input.target.chargeId, memberId: input.memberId, gymId: input.gymId, cancelled: false },
-    include: { payments: { select: { amount: true } } },
-  });
-  if (!charge) throw new Error("El cargo elegido no existe.");
-  const due = round2(toNumber(charge.amount) - charge.payments.reduce((a, p) => a + toNumber(p.amount), 0));
+  const { charge, paid } = await loadCharge(tx, input.gymId, input.memberId, input.target.chargeId);
+  const due = round2(toNumber(charge.amount) - paid);
   if (due <= 0) throw new Error("Ese cargo no tiene deuda.");
   await tx.charge.update({
     where: { id: charge.id },

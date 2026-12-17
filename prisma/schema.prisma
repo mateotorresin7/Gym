@@ -843,6 +843,9 @@ model Charge {
   amount      Decimal  @db.Decimal(12, 2)
   date        DateTime @default(now())
   notes       String?
+  // Descuento ya restado de amount (precio original = amount + discountAmount).
+  discountAmount Decimal? @db.Decimal(12, 2)
+  discountReason String?
   // Anulado: deja de sumar a la deuda (los pagos ya hechos quedan).
   cancelled   Boolean  @default(false)
   createdById String?

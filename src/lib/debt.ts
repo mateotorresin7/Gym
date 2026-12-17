@@ -16,6 +16,7 @@ const membershipSelect = {
   id: true,
   memberId: true,
   price: true,
+  discountAmount: true,
   startDate: true,
   endDate: true,
   plan: { select: { name: true, kind: true } },
@@ -29,6 +30,7 @@ const chargeSelect = {
   memberId: true,
   concept: true,
   amount: true,
+  discountAmount: true,
   date: true,
   payments: { select: { amount: true } },
 } satisfies Prisma.ChargeSelect;
@@ -43,6 +45,8 @@ export type DebtItem = {
   chargeId: string | null;
   label: string;
   price: number;
+  /** Ya restado de price. */
+  discount: number;
   paid: number;
   due: number;
   startDate: Date;
@@ -61,6 +65,7 @@ function fromMembership(m: MembershipRow): DebtItem {
     chargeId: null,
     label: `cuota ${membershipLabel(m) ?? m.plan.name}`,
     price,
+    discount: toNumber(m.discountAmount),
     paid,
     due: round(price - paid),
     startDate: m.startDate,
@@ -76,6 +81,7 @@ function fromCharge(c: ChargeRow): DebtItem {
     chargeId: c.id,
     label: c.concept,
     price,
+    discount: toNumber(c.discountAmount),
     paid,
     due: round(price - paid),
     startDate: c.date,

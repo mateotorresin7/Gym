@@ -4,14 +4,15 @@ import { useActionState, useState } from "react";
 
 import { addChargeAction, registerPaymentAction, renewMembershipAction } from "@/lib/actions/members";
 import { idle } from "@/lib/actions/types";
-import { toDateInput } from "@/lib/utils";
+import { discountValue } from "@/lib/discounts";
+import { formatMoney, toDateInput } from "@/lib/utils";
 import type { PromotionRule } from "@/lib/promotions";
 import { keepValues } from "./keep-values";
 import { DiscountFields } from "./membership-edit-forms";
 import { PlanFields, type PlanOption, type PlanSelection } from "./plan-fields";
 import { PromotionPicker, type PromotionBaseContext } from "./promotion-picker";
 import { SubmitButton } from "./submit-button";
-import { Alert, Checkbox, Field, Input, Select, Textarea } from "./ui";
+import { Alert, Button, Checkbox, Field, Input, Select, Textarea } from "./ui";
 
 const METHODS = [
   { value: "CASH", label: "Efectivo" },
@@ -160,21 +161,61 @@ export function RenewForm({
   );
 }
 
-export type DebtOption = { ref: string; label: string; due: string };
+export type DebtOption = {
+  ref: string;
+  label: string;
+  due: string;
+  /** Precio original (sin descuento) y lo ya pagado, para calcular lo que queda. */
+  listPrice: number;
+  paid: number;
+};
 
-export function PaymentForm({ memberId, debts = [] }: { memberId: string; debts?: DebtOption[] }) {
-  const [state, action] = useActionState(registerPaymentAction, idle);
+export function PaymentForm({
+  memberId,
+  debts = [],
+  canDiscount = false,
+}: {
+  memberId: string;
+  debts?: DebtOption[];
+  /** Permite descontar la deuda al cobrarla (dueño y recepción). */
+  canDiscount?: boolean;
+}) {
+  const [state, action, pending] = useActionState(registerPaymentAction, idle);
+  const [debtRef, setDebtRef] = useState(debts[0]?.ref ?? "");
+  const [discount, setDiscount] = useState({ percent: 0, amount: 0 });
+
+  // Si salió bien, el formulario arranca de cero; con un error conserva todo.
+  const [formKey, setFormKey] = useState(0);
+  const [lastState, setLastState] = useState(state);
+  if (state !== lastState) {
+    setLastState(state);
+    if (state.ok) {
+      setFormKey((k) => k + 1);
+      setDiscount({ percent: 0, amount: 0 });
+    }
+  }
+  // La deuda elegida pudo saldarse con el pago anterior.
+  const debt = debtRef ? (debts.find((d) => d.ref === debtRef) ?? debts[0]) : undefined;
+  const off = debt ? discountValue(debt.listPrice, discount) : 0;
+  const left = debt && off > 0 ? Math.max(debt.listPrice - off - debt.paid, 0) : null;
 
   return (
-    <form action={action} className="space-y-4 p-5">
+    <form key={formKey} onSubmit={keepValues(action)} className="space-y-4 p-5">
       <input type="hidden" name="memberId" value={memberId} />
 
       {debts.length > 0 && (
         <Field label="Aplicar a" hint="Elegí la cuota o el cargo que paga, o «Pago suelto» para otro concepto.">
-          <Select name="debtRef" defaultValue={debts[0].ref}>
+          <Select
+            name="debtRef"
+            value={debt?.ref ?? ""}
+            onChange={(e) => {
+              setDebtRef(e.target.value);
+              if (!e.target.value) setDiscount({ percent: 0, amount: 0 });
+            }}
+          >
             {debts.map((d) => (
               <option key={d.ref} value={d.ref}>
-                Saldo {d.label} — debe {d.due}
+                {d.label} — debe {d.due}
               </option>
             ))}
             <option value="">Pago suelto (no salda ninguna deuda)</option>
@@ -182,9 +223,26 @@ export function PaymentForm({ memberId, debts = [] }: { memberId: string; debts?
         </Field>
       )}
 
+      {canDiscount && debt && (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <DiscountFields onChange={setDiscount} />
+        </div>
+      )}
+      {left !== null && (
+        <p className="rounded-lg bg-emerald-950 px-3 py-2 text-sm text-emerald-300">
+          Descuento de {formatMoney(off)} →{" "}
+          {left > 0 ? <b>queda por pagar {formatMoney(left)}</b> : <b>no queda nada por pagar</b>}
+        </p>
+      )}
+
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Importe">
-          <Input name="amount" inputMode="decimal" placeholder="0" required />
+        <Field label="Importe" hint={left !== null ? "Vacío = todo lo que queda." : undefined}>
+          <Input
+            name="amount"
+            inputMode="decimal"
+            placeholder={left !== null ? String(left) : "0"}
+            required={left === null}
+          />
         </Field>
         <Field label="Fecha">
           <Input name="paidAt" type="date" defaultValue={toDateInput(new Date())} />
@@ -208,9 +266,9 @@ export function PaymentForm({ memberId, debts = [] }: { memberId: string; debts?
       {state.error && <Alert tone="error">{state.error}</Alert>}
       {state.ok && state.message && <Alert tone="success">{state.message}</Alert>}
 
-      <SubmitButton variant="secondary" className="w-full" pendingLabel="Registrando…">
-        Registrar pago
-      </SubmitButton>
+      <Button type="submit" variant="secondary" className="w-full" disabled={pending}>
+        {pending ? "Registrando…" : left === 0 ? "Aplicar descuento" : "Registrar pago"}
+      </Button>
     </form>
   );
 }
