@@ -1,5 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
-
+import { cronAuthorized } from "@/lib/cron";
 import { runEmailAutomations } from "@/lib/email-automations";
 import { getGym } from "@/lib/gym";
 
@@ -12,14 +11,7 @@ export const maxDuration = 300;
  * `Authorization: Bearer $CRON_SECRET`. Sin CRON_SECRET configurado, no corre.
  */
 export async function GET(req: Request) {
-  const secret = process.env.CRON_SECRET;
-  const auth = req.headers.get("authorization") ?? "";
-  const expected = `Bearer ${secret}`;
-  const ok =
-    Boolean(secret) &&
-    auth.length === expected.length &&
-    timingSafeEqual(Buffer.from(auth), Buffer.from(expected));
-  if (!ok) return Response.json({ error: "No autorizado" }, { status: 401 });
+  if (!cronAuthorized(req)) return Response.json({ error: "No autorizado" }, { status: 401 });
 
   const gym = await getGym();
   const summary = await runEmailAutomations(gym);

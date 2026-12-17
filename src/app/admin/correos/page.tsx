@@ -2,8 +2,9 @@ import Link from "next/link";
 
 import { PromotionForm, QrToAllForm, RunAutomationsButton, TemplateForm } from "@/components/email-forms";
 import { Badge, Button, Card, CardHeader, EmptyState } from "@/components/ui";
-import { deleteEmailTemplateAction } from "@/lib/actions/emails";
+import { cancelCampaignAction, deleteEmailTemplateAction } from "@/lib/actions/emails";
 import { MANAGER_ROLES, requireUser } from "@/lib/auth";
+import { listCampaigns, PER_HOUR } from "@/lib/campaigns";
 import { EVENT_KINDS, emailMode, emailProvider, ensureEmailTemplates, senderAddress } from "@/lib/email";
 import { timingLabel } from "@/lib/email-render";
 import { getGym } from "@/lib/gym";
@@ -13,7 +14,7 @@ import { listDisciplines } from "@/lib/queries";
 import { cn, formatDateTime } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
-// Las promociones por Gmail salen de a una: dar tiempo a listas largas.
+// Los avisos del día y la primera tanda de un envío salen espaciados.
 export const maxDuration = 300;
 
 const EVENT_HINT: Record<string, string> = {
@@ -55,7 +56,7 @@ export default async function CorreosPage({
   const { log: openLogId } = await searchParams;
   await ensureEmailTemplates(gym.id);
 
-  const [templates, logs, disciplines, openLog] = await Promise.all([
+  const [templates, logs, disciplines, campaigns, openLog] = await Promise.all([
     prisma.emailTemplate.findMany({ where: { gymId: gym.id }, orderBy: [{ days: "asc" }, { createdAt: "asc" }] }),
     prisma.emailLog.findMany({
       where: { gymId: gym.id },
@@ -73,6 +74,7 @@ export default async function CorreosPage({
       },
     }),
     listDisciplines(true),
+    listCampaigns(gym.id),
     openLogId
       ? prisma.emailLog.findFirst({ where: { id: openLogId, gymId: gym.id } })
       : null,
@@ -215,11 +217,55 @@ export default async function CorreosPage({
         </ul>
       </Card>
 
+      {campaigns.length > 0 && (
+        <Card>
+          <CardHeader
+            title="Envíos en tandas"
+            description={
+              provider === "resend"
+                ? "Salen solos hasta completar la lista."
+                : `Salen solos, hasta ${PER_HOUR} correos por hora de 10 a 20 h, para que Gmail no los tome como spam.`
+            }
+          />
+          <ul className="divide-y divide-ink-850 text-sm">
+            {campaigns.map((c) => (
+              <li key={c.id} className="flex items-center justify-between gap-3 px-5 py-3">
+                <div className="min-w-0">
+                  <p className="truncate text-ink-200">{c.kind === "QR_CARD" ? "Carnet QR" : c.subject}</p>
+                  <p className="text-xs text-ink-500">
+                    {formatDateTime(c.createdAt)} · {c.sent} enviado{c.sent === 1 ? "" : "s"}
+                    {c.simulated > 0 && ` · ${c.simulated} en modo prueba`}
+                    {c.status === "ACTIVE" && ` · falta${c.pending === 1 ? "" : "n"} ${c.pending}`}
+                  </p>
+                  {c.status === "ACTIVE" && c.lastError && (
+                    <p className="text-xs text-rose-400">El último intento falló (se reintenta solo): {c.lastError}</p>
+                  )}
+                </div>
+                {c.status === "ACTIVE" ? (
+                  <form action={cancelCampaignAction}>
+                    <input type="hidden" name="id" value={c.id} />
+                    <Button type="submit" variant="secondary" size="sm">
+                      Cancelar
+                    </Button>
+                  </form>
+                ) : (
+                  <Badge
+                    className={c.status === "DONE" ? "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30" : undefined}
+                  >
+                    {c.status === "DONE" ? "Terminado" : "Cancelado"}
+                  </Badge>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
       {qrTemplate && (
         <Card>
           <CardHeader
             title="Enviar el carnet QR a todos"
-            description="Cada alumno recibe su propio QR. Por Gmail salen despacio y hasta 20 por hora, para que no los tome como spam."
+            description="Cada alumno recibe su propio QR. Sale solo, en tandas: lo ponés en marcha una vez y podés cerrar la página."
           />
           <QrToAllForm template={{ subject: qrTemplate.subject, body: qrTemplate.body }} gymName={gym.name} />
         </Card>

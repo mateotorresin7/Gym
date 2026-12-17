@@ -3,8 +3,7 @@
 import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from "react";
 
 import {
-  countAudience,
-  countPendingQr,
+  countRecipients,
   runAutomationsAction,
   saveEmailTemplateAction,
   sendPromotionAction,
@@ -264,7 +263,7 @@ export function QrToAllForm({
   useEffect(() => {
     let alive = true;
     setCount(null);
-    countPendingQr(audience).then((n) => alive && setCount(n));
+    countRecipients("QR_CARD", audience).then((n) => alive && setCount(n));
     return () => {
       alive = false;
     };
@@ -295,12 +294,12 @@ export function QrToAllForm({
       </div>
       {preview && <EmailPreview subject={template.subject} body={withIntro(template.body, intro)} gymName={gymName} />}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Checkbox name="confirm" label="Confirmo el envío de la próxima tanda" />
+        <Checkbox name="confirm" label={`Confirmo el envío${count ? ` a ${count} alumnos` : ""}`} />
         <div className="flex gap-2">
           <Button type="button" variant="secondary" size="sm" onClick={() => setPreview((p) => !p)}>
             {preview ? "Ocultar vista previa" : "Vista previa"}
           </Button>
-          <SubmitButton size="sm" pendingLabel="Enviando… puede tardar unos minutos" disabled={count === 0}>
+          <SubmitButton size="sm" pendingLabel="Preparando…" disabled={count === 0}>
             Enviar carnet QR
           </SubmitButton>
         </div>
@@ -329,7 +328,7 @@ export function PromotionForm({
   useEffect(() => {
     let alive = true;
     startTransition(async () => {
-      const n = await countAudience(audience);
+      const n = await countRecipients("PROMOTION", audience);
       if (alive) setCount(n);
     });
     return () => {

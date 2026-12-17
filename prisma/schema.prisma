@@ -51,6 +51,7 @@ model Gym {
   recurringExpenses RecurringExpense[]
   emailTemplates    EmailTemplate[]
   emailLogs         EmailLog[]
+  emailCampaigns    EmailCampaign[]
   paymentLinks      PaymentLink[]
   promotions        Promotion[]
   memberLeaves      MemberLeave[]
@@ -712,6 +713,33 @@ enum EmailStatus {
   FAILED
 }
 
+enum CampaignStatus {
+  ACTIVE
+  DONE
+  CANCELLED
+}
+
+/// Envío a muchos alumnos (carnet QR o promoción) que sale en tandas. A quién
+/// le falta se calcula en cada tanda: el grupo menos los que ya tienen un
+/// correo registrado con este campaignId.
+model EmailCampaign {
+  id          String         @id @default(cuid())
+  gymId       String
+  kind        EmailKind // QR_CARD o PROMOTION
+  audience    String
+  subject     String         @default("") // sólo promociones
+  body        String         @db.Text // texto de la promoción o presentación del carnet
+  status      CampaignStatus @default(ACTIVE)
+  createdById String?
+  createdAt   DateTime       @default(now())
+  finishedAt  DateTime?
+
+  gym  Gym        @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  logs EmailLog[]
+
+  @@index([gymId, status, createdAt])
+}
+
 /// Registro de cada correo. dedupeKey evita mandar dos veces el mismo aviso.
 model EmailLog {
   id          String      @id @default(cuid())
@@ -728,17 +756,21 @@ model EmailLog {
   dedupeKey   String?
   // Correo a un interesado (clase de prueba), que todavía no es alumno.
   leadId      String?
+  // Envío en tandas del que forma parte.
+  campaignId  String?
   createdById String?
   createdAt   DateTime    @default(now())
 
   gym      Gym            @relation(fields: [gymId], references: [id], onDelete: Cascade)
   member   Member?        @relation(fields: [memberId], references: [id], onDelete: Cascade)
   template EmailTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  campaign EmailCampaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
   lead     Lead?          @relation(fields: [leadId], references: [id], onDelete: Cascade)
 
   @@unique([gymId, dedupeKey])
   @@index([gymId, createdAt])
   @@index([memberId, createdAt])
+  @@index([campaignId])
 }
 
 // --------------------------------------------------------- Links de pago

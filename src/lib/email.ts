@@ -320,6 +320,7 @@ export type SendInput = {
   memberId?: string | null;
   leadId?: string | null;
   templateId?: string | null;
+  campaignId?: string | null;
   dedupeKey?: string | null;
   createdById?: string | null;
   attachments?: Attachment[];
@@ -328,8 +329,8 @@ export type SendInput = {
 
 export type SendResult = "sent" | "simulated" | "failed" | "duplicate";
 
-async function postResend(payload: unknown, path = "/emails") {
-  const res = await fetch(`https://api.resend.com${path}`, {
+async function postResend(payload: unknown) {
+  const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
@@ -461,6 +462,7 @@ export async function sendEmail(input: SendInput, retry = true): Promise<SendRes
         memberId: input.memberId ?? null,
         leadId: input.leadId ?? null,
         templateId: input.templateId ?? null,
+        campaignId: input.campaignId ?? null,
         kind: input.kind,
         to: input.to,
         subject: input.subject,
@@ -515,6 +517,7 @@ export async function sendTemplate(opts: {
   template: { id: string; kind: EmailKind; subject: string; body: string };
   member: { id: string; qrToken: string; email: string | null; guardianEmail?: string | null };
   vars: EmailVars;
+  campaignId?: string | null;
   dedupeKey?: string | null;
   createdById?: string | null;
   to?: string;
@@ -535,132 +538,11 @@ export async function sendTemplate(opts: {
     text: renderText(opts.template.body, vars),
     memberId: opts.member.id,
     templateId: opts.template.id,
+    campaignId: opts.campaignId,
     dedupeKey: opts.dedupeKey,
     createdById: opts.createdById,
     attachments: usesQr
       ? [{ filename: QR_FILENAME, content: await memberQrPng(opts.member.qrToken) }]
       : undefined,
   });
-}
-
-/**
- * Promociones: un correo por alumno, cada uno con su link de baja. Con Resend
- * se mandan de a 100 por llamada (API batch); por Gmail, de a cinco a la vez.
- */
-export async function sendBulk(opts: {
-  gym: Gym;
-  subject: string;
-  body: string;
-  recipients: { id: string; firstName: string; lastName: string; email: string }[];
-  createdById: string;
-}) {
-  const result = { sent: 0, simulated: 0, failed: 0 };
-  const base = gymVars(opts.gym);
-
-  const prepared = opts.recipients.map((m) => {
-    const vars: EmailVars = {
-      ...base,
-      nombre: m.firstName,
-      apellido: m.lastName,
-      nombre_completo: `${m.firstName} ${m.lastName}`,
-    };
-    const unsubscribeUrl = `${appUrl()}/baja/${unsubscribeToken(m.id)}`;
-    return {
-      member: m,
-      subject: renderText(opts.subject, vars),
-      text: `${renderText(opts.body, vars)}\n\nPara no recibir más promociones: ${unsubscribeUrl}`,
-      html: renderHtml(opts.body, vars, {
-        gymName: opts.gym.name,
-        footerExtra: `¿No querés recibir más promociones? <a href="${unsubscribeUrl}" style="color:#71717a">Darme de baja</a>. Los avisos de tu cuota siguen llegando.`,
-      }),
-      unsubscribeUrl,
-    };
-  });
-
-  for (let i = 0; i < prepared.length; i += 100) {
-    const chunk = prepared.slice(i, i + 100);
-    const logs = await prisma.$transaction(
-      chunk.map((p) =>
-        prisma.emailLog.create({
-          data: {
-            gymId: opts.gym.id,
-            memberId: p.member.id,
-            kind: "PROMOTION",
-            to: p.member.email,
-            subject: p.subject,
-            html: p.html,
-            createdById: opts.createdById,
-            status: emailMode() === "simulated" ? "SIMULATED" : "QUEUED",
-          },
-        }),
-      ),
-    );
-
-    if (emailMode() === "simulated") {
-      result.simulated += chunk.length;
-      continue;
-    }
-
-    // Gmail / SMTP no tienen envío en lote: de a uno, varios a la vez.
-    if (emailProvider() !== "resend") {
-      for (let j = 0; j < chunk.length; j += 5) {
-        await Promise.all(
-          chunk.slice(j, j + 5).map(async (p, k) => {
-            const log = logs[j + k];
-            try {
-              const providerId = await deliver({
-                gym: opts.gym,
-                to: p.member.email,
-                subject: p.subject,
-                html: p.html,
-                text: p.text,
-                unsubscribeUrl: p.unsubscribeUrl,
-              });
-              await prisma.emailLog.update({ where: { id: log.id }, data: { status: "SENT", providerId } });
-              result.sent++;
-            } catch (e) {
-              await prisma.emailLog.update({
-                where: { id: log.id },
-                data: { status: "FAILED", error: e instanceof Error ? e.message.slice(0, 500) : "Error" },
-              });
-              result.failed++;
-            }
-          }),
-        );
-      }
-      continue;
-    }
-
-    try {
-      const data = await postResend(
-        chunk.map((p) => ({
-          from: fromAddress(opts.gym),
-          to: [p.member.email],
-          subject: p.subject,
-          html: p.html,
-          text: p.text,
-          headers: { "List-Unsubscribe": `<${p.unsubscribeUrl}>` },
-          ...(opts.gym.email ? { reply_to: opts.gym.email } : {}),
-        })),
-        "/emails/batch",
-      );
-      const ids = Array.isArray(data.data) ? (data.data as { id?: string }[]) : [];
-      await prisma.$transaction(
-        logs.map((log, idx) =>
-          prisma.emailLog.update({
-            where: { id: log.id },
-            data: { status: "SENT", providerId: ids[idx]?.id ?? null },
-          }),
-        ),
-      );
-      result.sent += chunk.length;
-    } catch (e) {
-      await prisma.emailLog.updateMany({
-        where: { id: { in: logs.map((l) => l.id) } },
-        data: { status: "FAILED", error: e instanceof Error ? e.message.slice(0, 500) : "Error" },
-      });
-      result.failed += chunk.length;
-    }
-  }
-  return result;
 }

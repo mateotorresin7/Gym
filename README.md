@@ -159,6 +159,12 @@ Abrí http://localhost:3000.
   día sin mandar textos fuera de fecha. En planes familiares avisa al titular. Si
   el alumno no tiene email se usa el del tutor. Las promociones respetan la baja;
   los avisos de cuota siempre llegan.
+- **Envíos en tandas.** El carnet QR a todos y las promociones quedan en marcha y
+  salen solos: la primera tanda al confirmar y el resto cada hora, de 10 a 20 h
+  (`/api/cron/tandas`). Por Gmail o SMTP, hasta 20 por hora. Se ve el avance y se
+  puede cancelar. En cada tanda se recalcula a quién le falta: el que se dio de
+  baja, o ya usó su QR, no lo recibe. El plan gratuito de Vercel sólo admite
+  crons diarios, por eso `vercel.json` tiene uno por hora y no uno solo.
 - **Links de pago (Mercado Pago).** El link renueva el mismo plan a precio de
   lista actual (o salda la deuda de una cuota) y vence a los 10 días. El pago se
   confirma consultando la API de Mercado Pago, nunca por lo que llega en la
