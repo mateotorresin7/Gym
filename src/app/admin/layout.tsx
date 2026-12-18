@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { AdminNav, AdminTabBar } from "@/components/admin-nav";
+import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui";
 import { logoutAction } from "@/lib/actions/auth";
 import { requireUser, ROLE_LABEL, STAFF_ROLES } from "@/lib/auth";
@@ -22,9 +23,7 @@ export default async function AdminLayout({
         <div className="mx-auto flex h-14 max-w-[1600px] items-center justify-between gap-3 px-4 sm:h-16 sm:px-5">
           <div className="flex min-w-0 items-center gap-3">
             <Link href="/admin" className="flex min-w-0 items-center gap-2.5">
-              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-600 text-sm font-black text-white">
-                {gym.name.charAt(0)}
-              </span>
+              <Logo />
               <span className="truncate text-sm font-black tracking-tight text-white uppercase">
                 {gym.name}
               </span>

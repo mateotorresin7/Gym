@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { Logo } from "./logo";
 import { buttonClass } from "./ui";
 import { cn } from "@/lib/utils";
 
@@ -22,9 +23,7 @@ export function SiteHeader({ gymName }: { gymName: string }) {
     <header className="sticky top-0 z-50 border-b border-ink-800/80 bg-ink-950/85 backdrop-blur">
       <div className="container-page flex h-16 items-center justify-between gap-4">
         <Link href="/" className="flex items-center gap-2.5">
-          <span className="grid size-9 place-items-center rounded-lg bg-brand-600 text-sm font-black text-white">
-            {gymName.charAt(0)}
-          </span>
+          <Logo />
           <span className="text-base font-black tracking-tight text-white uppercase">
             {gymName}
           </span>
